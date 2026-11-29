@@ -202,3 +202,12 @@ def test_quando_faz_backup(tmp_path, monkeypatch):
     backup._estado["ultimo_cheio"] = 0
     assert backup.verificar(b, meio_dia) == {"motivo": "cheio"}
     assert backup.verificar(b, meio_dia + 60) is None  # no máximo 1x a cada 6 h
+
+
+def test_senha_do_backup():
+    dados = backup.cifrar(b"oi", "uma senha bem grande 123")
+    assert backup.decifrar(dados, "uma senha bem grande 123") == b"oi"
+    with pytest.raises(backup.ErroBackup, match="16"):
+        backup.cifrar(b"oi", "curta")
+    with pytest.raises(Exception):
+        backup.decifrar(dados, "outra senha bem grande 9")

@@ -94,3 +94,18 @@ def test_bloqueio_por_tentativas(portao):
     for _ in range(gw.MAX_FALHAS):
         _post(c, corpo, token="errado")
     assert _post(c, corpo).status_code == 429  # até com o token certo, por 15 min
+
+
+def test_token_simples_nos_dois_servicos(tmp_path, monkeypatch):
+    """Sem JSON nem hash: a mesma AHIGA_GATEWAY_TOKEN nos dois serviços basta."""
+    monkeypatch.delenv("GATEWAY_USUARIOS", raising=False)
+    gw.trocar_banco(banco.BancoLocal(str(tmp_path)))
+    gw._falhas.clear()
+    c = gw.app.test_client()
+    corpo = {"usuario": "ahiga", "ip": "127.0.0.1", "texto": {"acao": "contar", "tabela": "ahiga_casos"}}
+    monkeypatch.setenv("AHIGA_GATEWAY_TOKEN", "curta")  # < 24 caracteres: não vale
+    assert _post(c, corpo, token="curta").status_code == 401
+    senha = "x" * 40
+    monkeypatch.setenv("AHIGA_GATEWAY_TOKEN", senha)
+    assert _post(c, corpo, token=senha).status_code == 200
+    assert _post(c, corpo, token="y" * 40).status_code == 401

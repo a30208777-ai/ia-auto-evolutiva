@@ -15,10 +15,12 @@ O gateway confere, nesta ordem:
 Tudo que chega (aceito ou recusado) fica registrado em ahiga_auditoria.
 Muitos erros de senha seguidos do mesmo IP = bloqueio de 15 min.
 
-Usuários (variável GATEWAY_USUARIOS, JSON):
-  {"ahiga": {"token_sha256": "...", "ips": ["*"], "permissoes": ["listar","inserir","atualizar","contar"]},
-   "dono":  {"token_sha256": "...", "ips": ["1.2.3.4"], "permissoes": ["listar","contar","mensagem"]}}
-Gerar token + hash:  python -m gateway.gerar_token
+Usuários:
+  - "ahiga": basta pôr a MESMA senha em AHIGA_GATEWAY_TOKEN nos dois serviços do Render
+    (no painel: Environment -> Generate em um, copiar para o outro). Mínimo 24 caracteres.
+  - outros usuários (opcional, avançado): GATEWAY_USUARIOS em JSON, ex.:
+    {"dono": {"token_sha256": "<sha256 do token>", "ips": ["1.2.3.4"],
+              "permissoes": ["listar","contar","mensagem"]}}
 """
 import hashlib
 import hmac
@@ -103,11 +105,19 @@ def trocar_banco(novo):
     _banco = novo
 
 
+PERMISSOES_AHIGA = ["listar", "inserir", "atualizar", "contar", "arquivos"]
+
+
 def usuarios():
     try:
-        return json.loads(os.environ.get("GATEWAY_USUARIOS", "{}"))
+        todos = json.loads(os.environ.get("GATEWAY_USUARIOS", "{}"))
     except json.JSONDecodeError:
-        return {}
+        todos = {}
+    token = os.environ.get("AHIGA_GATEWAY_TOKEN", "")
+    if len(token) >= 24:  # senha curta não vale: seria fácil de adivinhar
+        todos.setdefault("ahiga", {"token_sha256": hashlib.sha256(token.encode()).hexdigest(),
+                                   "ips": ["*"], "permissoes": PERMISSOES_AHIGA})
+    return todos
 
 
 def ip_real():

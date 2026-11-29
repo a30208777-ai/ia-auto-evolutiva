@@ -73,9 +73,8 @@ Só existem `listar`, `inserir`, `atualizar` (1 linha por id, só em casos/inst�
 
 ### Como ligar
 1. ✅ Já feito: as tabelas e as travas estão no projeto Supabase **Ia ahiga** (`https://tqaeshtsngdagjuwszyz.supabase.co`).
-2. Gere o token da Ahiga com `python -m gateway.gerar_token ahiga listar,inserir,atualizar,contar,arquivos "*"`.
-3. No Render, no serviço **ahiga-gateway**, coloque `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `GATEWAY_USUARIOS` (o JSON que o comando mostrou) e `GATEWAY_AHIGA_URL`.
-4. No serviço **ahiga**, coloque `AHIGA_GATEWAY_URL` e `AHIGA_GATEWAY_TOKEN` (o token).
+2. No Render, no serviço **ahiga-gateway**, crie `AHIGA_GATEWAY_TOKEN` com o botão **Generate**.
+3. Copie esse mesmo valor para `AHIGA_GATEWAY_TOKEN` no serviço **ahiga**.
 
 O Render muda o IP de saída da Ahiga, então para ela use `"ips": ["*"]` (o token protege). Para você (ex.: celular), use o seu IP.
 
@@ -93,10 +92,10 @@ O timer interno roda as tarefas a cada 5 min: revisão de arquivos, prazos da ro
 | Serviço | Variável | De onde vem |
 |---|---|---|
 | ahiga-gateway | `SUPABASE_SERVICE_KEY` | Supabase → Settings → API Keys → secret key |
-| ahiga-gateway | `GATEWAY_USUARIOS` | JSON que `python -m gateway.gerar_token` mostra |
+| ahiga-gateway | `AHIGA_GATEWAY_TOKEN` | botão **Generate** no Render |
 | ahiga-gateway | `GATEWAY_GITHUB_TOKEN` | GitHub → token fine-grained só do Ahiga-ia, Contents: Read and write |
-| ahiga-gateway | `GATEWAY_BACKUP_CHAVE` | `python -m gateway.restaurar --gerar-chave` (guarde uma cópia!) |
-| ahiga | `AHIGA_GATEWAY_TOKEN` | TOKEN que `python -m gateway.gerar_token` mostra |
+| ahiga-gateway | `GATEWAY_BACKUP_CHAVE` | botão **Generate** no Render, ou uma senha sua com 16+ caracteres (guarde uma cópia!) |
+| ahiga | `AHIGA_GATEWAY_TOKEN` | o MESMO valor do gateway |
 | ahiga | `AHIGA_ADMIN_TOKEN` | uma senha grande sua |
 | ahiga | `COHERE_API_KEY`, `GLM_API_KEY`… | chaves das IAs |
 

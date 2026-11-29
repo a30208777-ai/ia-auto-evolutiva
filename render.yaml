@@ -16,7 +16,10 @@ services:
       - key: AHIGA_GATEWAY_USUARIO
         value: ahiga
       - key: AHIGA_GATEWAY_TOKEN
-        sync: false
+        fromService:
+          type: web
+          name: ahiga-gateway
+          envVarKey: AHIGA_GATEWAY_TOKEN
       - key: COHERE_API_KEY
         sync: false
       - key: GLM_API_KEY
@@ -35,11 +38,11 @@ services:
         value: https://tqaeshtsngdagjuwszyz.supabase.co
       - key: SUPABASE_SERVICE_KEY
         sync: false
-      - key: GATEWAY_USUARIOS
-        sync: false
+      - key: AHIGA_GATEWAY_TOKEN
+        generateValue: true
       - key: GATEWAY_AHIGA_URL
         sync: false
       - key: GATEWAY_GITHUB_TOKEN
         sync: false
       - key: GATEWAY_BACKUP_CHAVE
-        sync: false
+        generateValue: true

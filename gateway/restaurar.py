@@ -1,13 +1,11 @@
 """Abre os backups da Ahiga que estão no GitHub.
 
-  python -m gateway.restaurar --gerar-chave          # cria uma GATEWAY_BACKUP_CHAVE nova
   python -m gateway.restaurar <clone do Ahiga-ia> [saida]
       -> decifra tudo para a pasta saida/ (padrão: restaurado/) e junta as tabelas em
          saida/tabelas/<tabela>.jsonl (sem linhas repetidas; a versão mais nova vence).
-A chave é lida de GATEWAY_BACKUP_CHAVE (variável de ambiente ou .env). Guarde-a fora do GitHub:
-sem ela, ninguém (nem você) abre os backups.
+A senha é lida de GATEWAY_BACKUP_CHAVE (a mesma do Render; variável de ambiente ou .env).
+Guarde uma cópia fora do GitHub: sem ela, ninguém (nem você) abre os backups.
 """
-import base64
 import gzip
 import json
 import os
@@ -17,9 +15,6 @@ from gateway.backup import decifrar
 
 
 def main():
-    if "--gerar-chave" in sys.argv:
-        print("GATEWAY_BACKUP_CHAVE=" + base64.b64encode(os.urandom(32)).decode())
-        return
     if len(sys.argv) < 2:
         print(__doc__)
         return

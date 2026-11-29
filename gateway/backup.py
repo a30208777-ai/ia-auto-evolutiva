@@ -13,12 +13,13 @@ O que vai:
   - arquivos do bucket ahiga-revisao que ainda não foram para o GitHub.
 
 O repositório Ahiga-ia é PÚBLICO, então tudo vai CRIPTOGRAFADO (AES-256-GCM) com a chave
-GATEWAY_BACKUP_CHAVE (gere com: python -m gateway.restaurar --gerar-chave). Sem a chave
+GATEWAY_BACKUP_CHAVE: qualquer senha com 16+ caracteres (no Render, botão "Generate"). Sem a chave
 o backup é recusado, a não ser que GATEWAY_BACKUP_SEM_CRIPTOGRAFIA=1 (só se o repo for privado).
 Para abrir um backup: python -m gateway.restaurar <pasta-do-clone>
 """
 import base64
 import gzip
+import hashlib
 import json
 import os
 import threading
@@ -62,21 +63,24 @@ def _cfg():
 
 
 # ---------------- criptografia ----------------
-def cifrar(dados, chave_b64):
+def _chave(senha):
+    """Transforma a senha (16+ caracteres) numa chave AES de 32 bytes."""
+    if len(senha or "") < 16:
+        raise ErroBackup("GATEWAY_BACKUP_CHAVE precisa ter pelo menos 16 caracteres")
+    return hashlib.pbkdf2_hmac("sha256", senha.encode(), b"ahiga-backup-v1", 200_000)
+
+
+def cifrar(dados, senha):
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    chave = base64.b64decode(chave_b64)
-    if len(chave) != 32:
-        raise ErroBackup("GATEWAY_BACKUP_CHAVE precisa ter 32 bytes (base64)")
     nonce = os.urandom(12)
-    return AES_MAGICA + nonce + AESGCM(chave).encrypt(nonce, dados, AES_MAGICA)
+    return AES_MAGICA + nonce + AESGCM(_chave(senha)).encrypt(nonce, dados, AES_MAGICA)
 
 
-def decifrar(dados, chave_b64):
+def decifrar(dados, senha):
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     if not dados.startswith(AES_MAGICA):
         raise ErroBackup("arquivo não é um backup cifrado da Ahiga")
-    chave = base64.b64decode(chave_b64)
-    return AESGCM(chave).decrypt(dados[4:16], dados[16:], AES_MAGICA)
+    return AESGCM(_chave(senha)).decrypt(dados[4:16], dados[16:], AES_MAGICA)
 
 
 # ---------------- GitHub (API de dados do git: 1 commit com vários arquivos) ----------------
@@ -157,6 +161,9 @@ def fazer_backup(b, motivo="manual"):
     _estado["rodando"] = True
     inicio = time.time()
     try:
+        if not cfg["sem_cripto"]:
+            _chave(cfg["chave"])  # senha curta: falha antes de mandar qualquer coisa
+
         def prep(conteudo):
             return conteudo if cfg["sem_cripto"] else cifrar(conteudo, cfg["chave"])
         ext = "" if cfg["sem_cripto"] else ".enc"
