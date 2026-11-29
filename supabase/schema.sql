@@ -1,4 +1,5 @@
--- Tabelas da Ahiga. Rode no Supabase: SQL Editor -> cole tudo -> Run.
+-- Tabelas da Ahiga. JÁ APLICADO no projeto "Ia ahiga" (tqaeshtsngdagjuwszyz) em 2026-11-29.
+-- Para outro projeto: SQL Editor -> cole tudo -> Run.
 -- A Ahiga usa a chave service_role (SUPABASE_SERVICE_KEY) no servidor; o RLS fica ligado
 -- e sem políticas, então ninguém de fora lê/escreve com a chave pública.
 
@@ -82,3 +83,6 @@ revoke delete, truncate on ahiga_licoes, ahiga_prompts, ahiga_casos, ahiga_insta
 -- A auditoria também não pode ser alterada, só receber linhas novas.
 revoke update on ahiga_auditoria, ahiga_licoes, ahiga_prompts, ahiga_visitados
   from anon, authenticated, service_role;
+-- Só o gateway (service_role) usa o banco: as chaves públicas não acessam nada.
+revoke all on ahiga_licoes, ahiga_prompts, ahiga_casos, ahiga_instancias,
+  ahiga_visitados, ahiga_auditoria from anon, authenticated;

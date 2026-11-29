@@ -72,7 +72,7 @@ Só existem `listar`, `inserir`, `atualizar` (1 linha por id, só em casos/inst�
 **Segunda trava no próprio Supabase:** o `schema.sql` revoga `DELETE`/`TRUNCATE`. Nem a chave do gateway consegue apagar.
 
 ### Como ligar
-1. Rode `supabase/schema.sql` no SQL Editor do Supabase.
+1. ✅ Já feito: as tabelas e as travas estão no projeto Supabase **Ia ahiga** (`https://tqaeshtsngdagjuwszyz.supabase.co`).
 2. Gere o token da Ahiga com `python -m gateway.gerar_token ahiga listar,inserir,atualizar,contar "*"`.
 3. No Render, no serviço **ahiga-gateway**, coloque `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `GATEWAY_USUARIOS` (o JSON que o comando mostrou) e `GATEWAY_AHIGA_URL`.
 4. No serviço **ahiga**, coloque `AHIGA_GATEWAY_URL` e `AHIGA_GATEWAY_TOKEN` (o token).
