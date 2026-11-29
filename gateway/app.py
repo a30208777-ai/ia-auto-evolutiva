@@ -34,31 +34,51 @@ from flask import Flask, jsonify, request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from ahiga import config  # noqa: E402  (carrega o .env)
+from ahiga import banco as _b  # noqa: E402
 from ahiga.banco import BancoLocal, BancoSupabase  # noqa: E402
 
 # Colunas que cada tabela aceita (qualquer outra coisa é recusada).
 TABELAS = {
-    "ahiga_licoes": {"id", "criado_em", "licao", "pergunta", "melhor_ia", "juiz"},
+    "ahiga_licoes": {"id", "criado_em", "licao", "pergunta", "melhor_ia", "juiz", "origem"},
     "ahiga_prompts": {"id", "criado_em", "versao", "texto", "mudancas", "autor"},
     "ahiga_casos": {"id", "criado_em", "dominio", "email", "status", "prova_forte", "marcas",
                     "pago", "paginas", "avisado_em", "prazo", "economia_em", "resolvido_em",
                     "motivo", "via", "erro"},
     "ahiga_instancias": {"id", "criado_em", "dominio", "email", "visto_em"},
     "ahiga_visitados": {"id", "criado_em", "dominio", "marcas", "pago"},
+    "ahiga_arquivos": {"id", "criado_em", "usuario", "nome", "tipo", "tamanho", "sha256",
+                       "caminho", "status", "votos", "veredito", "licao", "julgado_em",
+                       "backup_em"},
+    "ahiga_opinioes": {"id", "criado_em", "arquivo_id", "usuario", "ia", "veredito",
+                       "comentario"},
 }
-# Tabelas que podem ser atualizadas (as outras só recebem linhas novas).
-ATUALIZAVEIS = {"ahiga_casos", "ahiga_instancias"}
+# Tabelas que podem ser atualizadas, e QUAIS colunas (as outras só recebem linhas novas).
+ATUALIZAVEIS = {
+    "ahiga_casos": TABELAS["ahiga_casos"],
+    "ahiga_instancias": TABELAS["ahiga_instancias"],
+    # o arquivo em si (dono, nome, caminho, tamanho, hash) nunca muda; só o julgamento
+    "ahiga_arquivos": {"status", "votos", "veredito", "licao", "julgado_em"},
+}
+# Tabelas onde clientes NÃO inserem direto (arquivo novo só por POST /arquivo).
+SO_PELO_GATEWAY = {"ahiga_arquivos"}
+VEREDITOS = {"aprender", "ignorar", "perigoso"}
 # Campos que nunca mudam depois de criados.
 IMUTAVEIS = {"id", "criado_em"}
 ACOES = {"listar", "inserir", "atualizar", "contar"}
 LIMITE_MAX = 500
-STATUS_VALIDOS = {"suspeito", "avisado", "economia", "resolvido", "sem_email", "erro_email"}
+STATUS_VALIDOS = {
+    "ahiga_casos": {"suspeito", "avisado", "economia", "resolvido", "sem_email", "erro_email"},
+    "ahiga_arquivos": {"em_revisao", "aprovado", "ignorado", "perigoso", "sem_texto"},
+}
+MAX_ARQUIVO = 50 * 1024 * 1024
+app_config_max = MAX_ARQUIVO + 1024 * 1024
 
 MAX_FALHAS, BLOQUEIO_S = 10, 900
 _falhas = {}  # ip -> [quantas, desde]
 _trava = threading.Lock()
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = app_config_max
 _banco = None
 
 
@@ -153,8 +173,10 @@ def _limpar_dados(tabela, dados):
         if isinstance(v, list) and (len(v) > 50 or not all(_escalar(x) for x in v)):
             raise Recusado(f"lista inválida em {k}")
         if isinstance(v, dict):
-            raise Recusado(f"objeto não permitido em {k}")
-    if "status" in dados and dados["status"] not in STATUS_VALIDOS:
+            if k != "votos" or len(v) > 10 or not all(
+                    isinstance(x, int) and isinstance(c, str) and len(c) < 30 for c, x in v.items()):
+                raise Recusado(f"objeto não permitido em {k}")
+    if "status" in dados and dados["status"] not in STATUS_VALIDOS.get(tabela, set()):
         raise Recusado("status inválido")
     return dados
 
@@ -188,7 +210,11 @@ def validar(op):
         return {"acao": acao, "tabela": tabela, "filtros": filtros, "ordem": ordem,
                 "desc": bool(op.get("desc")), "limite": min(limite, LIMITE_MAX)}
     if acao == "inserir":
+        if tabela in SO_PELO_GATEWAY:
+            raise Recusado(f"{tabela}: use a rota própria (POST /arquivo)")
         dados = _limpar_dados(tabela, op.get("dados"))
+        if tabela == "ahiga_opinioes" and dados.get("veredito") not in VEREDITOS:
+            raise Recusado(f"veredito precisa ser um de {sorted(VEREDITOS)}")
         if not re.fullmatch(r"[0-9a-f]{32}", str(dados.get("id", ""))):
             raise Recusado("id precisa ser 32 caracteres hex")
         return {"acao": acao, "tabela": tabela, "dados": dados}
@@ -201,12 +227,29 @@ def validar(op):
         dados = _limpar_dados(tabela, op.get("dados"))
         if set(dados) & IMUTAVEIS:
             raise Recusado("id e criado_em não podem mudar")
+        proibidas = set(dados) - ATUALIZAVEIS[tabela]
+        if proibidas:
+            raise Recusado(f"colunas que não podem mudar em {tabela}: {sorted(proibidas)}")
         return {"acao": acao, "tabela": tabela, "id": id_, "dados": dados}
     return {"acao": "contar", "tabela": tabela}
 
 
-def rodar(op):
+def rodar(op, usuario):
     b = banco()
+    if op["acao"] == "inserir" and op["tabela"] == "ahiga_opinioes":
+        d = op["dados"]
+        arq = b.listar("ahiga_arquivos", {"id": str(d.get("arquivo_id", ""))}, limite=1)
+        if not arq:
+            raise Recusado("arquivo não existe")
+        if arq[0]["status"] != "em_revisao":
+            raise Recusado("esse arquivo já foi julgado")
+        # quem vota é o usuário autenticado, e o id vem dele: impossível votar 2x ou por outro
+        d["usuario"] = usuario
+        d["id"] = _b.id_opiniao(d["arquivo_id"], usuario, str(d.get("ia", "")))
+        try:
+            return b.inserir("ahiga_opinioes", d)
+        except _b.JaExiste:
+            raise Recusado("essa IA já deu opinião sobre esse arquivo", 409)
     if op["acao"] == "listar":
         return b.listar(op["tabela"], op["filtros"], op["ordem"], op["desc"], op["limite"])
     if op["acao"] == "inserir":
@@ -268,7 +311,7 @@ def executar():
             acao, tabela = op["acao"], op["tabela"]
             if acao not in permissoes:
                 raise Recusado(f"'{usuario}' não tem permissão para {acao}", 403)
-            res = rodar(op)
+            res = rodar(op, usuario)
     except Recusado as e:
         auditar(usuario, ip, acao, tabela, False, e)
         return jsonify(ok=False, erro=str(e)), e.cod
@@ -279,6 +322,95 @@ def executar():
         auditar(usuario, ip, acao, tabela, True)
     return jsonify(ok=True, resultado=res)
 
+
+def _autorizar(corpo, permissao):
+    ip = ip_real()
+    usuario, permissoes = autenticar(corpo, ip)
+    if permissao not in permissoes:
+        raise Recusado(f"'{usuario}' não tem permissão para {permissao}", 403)
+    return usuario, ip
+
+
+@app.post("/arquivo")
+def arquivo_enviar():
+    """Recebe um arquivo (até 50 MB), guarda no bucket ahiga-revisao e abre a revisão."""
+    corpo = request.form.to_dict()
+    usuario, ip = str(corpo.get("usuario") or "?"), ip_real()
+    try:
+        usuario, ip = _autorizar(corpo, "arquivos")
+        f = request.files.get("arquivo")
+        if not f or not f.filename:
+            raise Recusado("mande o arquivo no campo 'arquivo'")
+        conteudo = f.read(MAX_ARQUIVO + 1)
+        if len(conteudo) > MAX_ARQUIVO:
+            raise Recusado("arquivo maior que 50 MB", 413)
+        if not conteudo:
+            raise Recusado("arquivo vazio")
+        linha = _b.registrar_arquivo(banco(), usuario, f.filename, f.mimetype, conteudo)
+    except Recusado as e:
+        auditar(usuario, ip, "arquivo", "ahiga_arquivos", False, e)
+        return jsonify(ok=False, erro=str(e)), e.cod
+    except requests.HTTPError:
+        auditar(usuario, ip, "arquivo", "ahiga_arquivos", False, "storage recusou")
+        return jsonify(ok=False, erro="o Supabase Storage recusou o arquivo"), 502
+    auditar(usuario, ip, "arquivo", "ahiga_arquivos", True, f"{linha['nome']} {linha['tamanho']}B")
+    return jsonify(ok=True, resultado=linha)
+
+
+@app.post("/arquivo/baixar")
+def arquivo_baixar():
+    corpo = request.get_json(silent=True) or {}
+    try:
+        _autorizar(corpo, "arquivos")
+        arq = banco().listar("ahiga_arquivos", {"id": str(corpo.get("id", ""))}, limite=1)
+        if not arq:
+            raise Recusado("arquivo não existe", 404)
+        conteudo = banco().ler_bytes(arq[0]["caminho"])
+    except Recusado as e:
+        return jsonify(ok=False, erro=str(e)), e.cod
+    return app.response_class(conteudo, mimetype="application/octet-stream")
+
+
+@app.post("/uso")
+def uso():
+    corpo = request.get_json(silent=True) or {}
+    try:
+        _autorizar(corpo, "backup")
+    except Recusado as e:
+        return jsonify(ok=False, erro=str(e)), e.cod
+    from gateway import backup
+    cheio, dados = backup.esta_cheio(banco())
+    return jsonify(ok=True, resultado={"uso": dados, "cheio": cheio, "backup": backup.estado()})
+
+
+@app.post("/backup")
+def backup_agora():
+    """Faz o backup para o GitHub agora (ou só confere se é hora, com {"so_se_precisar": true})."""
+    corpo = request.get_json(silent=True) or {}
+    usuario, ip = str(corpo.get("usuario") or "?"), ip_real()
+    from gateway import backup
+    try:
+        usuario, ip = _autorizar(corpo, "backup")
+        if corpo.get("so_se_precisar"):
+            reg = backup.verificar(banco())
+        else:
+            reg = backup.fazer_backup(banco(), "manual")
+    except Recusado as e:
+        return jsonify(ok=False, erro=str(e)), e.cod
+    except backup.ErroBackup as e:
+        auditar(usuario, ip, "backup", None, False, e)
+        return jsonify(ok=False, erro=str(e)), 500
+    auditar(usuario, ip, "backup", None, True, (reg or {}).get("commit_sha", "nada a fazer"))
+    return jsonify(ok=True, resultado=reg)
+
+
+def _ligar_agendador():
+    if os.environ.get("GATEWAY_AGENDADOR", "1") == "1":
+        from gateway import backup
+        backup.iniciar_agendador(banco)
+
+
+_ligar_agendador()
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8090)))

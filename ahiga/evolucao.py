@@ -133,7 +133,8 @@ def responder(pergunta, historico=None, economia=False):
         try:
             banco.banco().inserir("ahiga_licoes", {
                 "licao": licao[:500], "pergunta": pergunta[:500],
-                "melhor_ia": str(dados.get("melhor_ia", ""))[:50], "juiz": nome_juiz})
+                "melhor_ia": str(dados.get("melhor_ia", ""))[:50], "juiz": nome_juiz,
+                "origem": "conversa"})
         except Exception as e:
             _estado["ultimo_erro"] = f"salvar lição: {e}"
     return {"resposta": resposta, "fontes": [n for n, _ in respostas], "juiz": nome_juiz,

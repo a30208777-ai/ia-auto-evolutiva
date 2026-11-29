@@ -11,6 +11,11 @@ Rotas:
   GET  /licenca?dominio=x        o domínio está em modo economia?
   POST /instancias/heartbeat     instâncias da Ahiga avisam em qual domínio rodam
   POST /evoluir                  força um ciclo de auto-evolução                            [admin]
+  POST /arquivos                 manda um arquivo (até 50 MB) para a revisão das IAs  (campo "arquivo")
+  GET  /arquivos                 arquivos em revisão e o resultado (votos, veredito, lições)
+  POST /tick                     uma rodada das tarefas (o Cron Job do Render chama a cada 5 min) [admin]
+  POST /revisar                  roda agora: as IAs opinam e o juiz conta os votos          [admin]
+  POST /feedback                 👍/👎 numa resposta  {"pergunta","resposta","nota":"bom|ruim","correcao"}
   GET  /evolucao                 versão do prompt e lições aprendidas
 [admin] = precisa do cabeçalho  Authorization: Bearer <AHIGA_ADMIN_TOKEN>
 """
@@ -22,10 +27,18 @@ from urllib.parse import urlparse
 
 from flask import Flask, jsonify, request
 
-from . import agendador, banco, config, email_aviso, evolucao, licenca, provedores, rastreador
+from . import (agendador, banco, config, email_aviso, evolucao, licenca, provedores, rastreador,
+               revisao)
 
 INICIO = time.time()
 app = Flask(__name__)
+MAX_ARQUIVO = 50 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = MAX_ARQUIVO + 1024 * 1024
+
+
+@app.errorhandler(413)
+def _grande_demais(_e):
+    return jsonify(erro="arquivo maior que 50 MB"), 413
 
 
 @app.after_request
@@ -117,6 +130,7 @@ def laranja():
         email_configurado=email_aviso.configurado(),
         modo_economia=licenca.em_economia(config.DOMINIO_INSTANCIA) if config.DOMINIO_INSTANCIA else False,
         agendador=agendador.estado(),
+        revisao=revisao.estado(),
     )
 
 
@@ -189,6 +203,61 @@ def heartbeat():
 @admin
 def evoluir():
     return jsonify(evolucao.evoluir())
+
+
+@app.post("/arquivos")
+def arquivos_enviar():
+    f = request.files.get("arquivo")
+    if not f or not f.filename:
+        return jsonify(erro='mande o arquivo no campo "arquivo" (multipart/form-data)'), 400
+    conteudo = f.read(MAX_ARQUIVO + 1)
+    if len(conteudo) > MAX_ARQUIVO:
+        return jsonify(erro="arquivo maior que 50 MB"), 413
+    if not conteudo:
+        return jsonify(erro="arquivo vazio"), 400
+    try:
+        linha = banco.banco().enviar_arquivo(f.filename, f.mimetype, conteudo)
+    except banco.ErroGateway as e:
+        return jsonify(erro=str(e)), 502
+    tem_texto = revisao.extrair_texto(f.filename, f.mimetype, conteudo) is not None
+    return jsonify(ok=True, id=linha["id"], nome=linha["nome"], tamanho=linha["tamanho"],
+                   status=linha["status"],
+                   aviso=None if tem_texto else
+                   "guardado, mas as IAs só conseguem revisar texto, código, PDF e DOCX")
+
+
+@app.get("/arquivos")
+def arquivos_listar():
+    campos = ("id", "nome", "tipo", "tamanho", "status", "votos", "veredito", "licao",
+              "criado_em", "julgado_em", "usuario")
+    linhas = banco.banco().listar("ahiga_arquivos", ordem="criado_em", desc=True, limite=50)
+    return jsonify(arquivos=[{k: a.get(k) for k in campos} for a in linhas],
+                   revisao=revisao.estado())
+
+
+@app.post("/tick")
+@admin
+def tick():
+    """Chamado pelo Cron Job do Render a cada 5 min: faz as tarefas que estão na hora."""
+    return jsonify(feito=agendador.passo(), agendador=agendador.estado())
+
+
+@app.post("/revisar")
+@admin
+def revisar():
+    return jsonify(revisao.ciclo())
+
+
+@app.post("/feedback")
+def feedback():
+    d = request.get_json(silent=True) or {}
+    if not d.get("pergunta") or not d.get("resposta") or not d.get("nota"):
+        return jsonify(erro='mande {"pergunta", "resposta", "nota": "bom|ruim", "correcao"?}'), 400
+    try:
+        return jsonify(revisao.aprender_com_feedback(str(d["pergunta"]), str(d["resposta"]),
+                                                     d["nota"], str(d.get("correcao") or "")))
+    except provedores.ErroIA as e:
+        return jsonify(erro=str(e)), 503
 
 
 @app.get("/evolucao")

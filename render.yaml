@@ -3,31 +3,63 @@ services:
   - type: web
     name: ahiga
     runtime: python
+    plan: free
+    branch: claude/ahiga-monitoring-system-wdrwd3
     buildCommand: pip install -r requirements.txt
-    # 1 worker: o agendador (rota vermelha / evolução) roda dentro do processo
-    startCommand: gunicorn main:app --workers 1 --threads 8 --timeout 180
+    # 1 worker: o agendador roda dentro do processo
+    startCommand: gunicorn main:app --workers 1 --threads 8 --timeout 300
     envVars:
       - key: AHIGA_ADMIN_TOKEN
-        generateValue: true
+        sync: false
       - key: AHIGA_GATEWAY_URL
-        sync: false   # https://ahiga-gateway.onrender.com
+        sync: false
       - key: AHIGA_GATEWAY_USUARIO
         value: ahiga
       - key: AHIGA_GATEWAY_TOKEN
-        sync: false   # gerado com: python -m gateway.gerar_token
+        sync: false
+      - key: COHERE_API_KEY
+        sync: false
+      - key: GLM_API_KEY
+        sync: false
 
-  # O portão: único serviço com a chave do Supabase.
+  # O portão: único serviço com a chave do Supabase e o token do GitHub.
   - type: web
     name: ahiga-gateway
     runtime: python
+    plan: free
+    branch: claude/ahiga-monitoring-system-wdrwd3
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn gateway.app:app --workers 2 --threads 4 --timeout 200
+    startCommand: gunicorn gateway.app:app --workers 1 --threads 8 --timeout 300
     envVars:
       - key: SUPABASE_URL
-        sync: false
+        value: https://tqaeshtsngdagjuwszyz.supabase.co
       - key: SUPABASE_SERVICE_KEY
         sync: false
       - key: GATEWAY_USUARIOS
-        sync: false   # JSON com os usuários (só hash do token)
+        sync: false
       - key: GATEWAY_AHIGA_URL
-        sync: false   # https://ahiga.onrender.com  (para as mensagens às IAs)
+        sync: false
+      - key: GATEWAY_GITHUB_TOKEN
+        sync: false
+      - key: GATEWAY_BACKUP_CHAVE
+        sync: false
+
+  # A cada 5 minutos: acorda os dois e manda trabalhar.
+  - type: cron
+    name: ahiga-a-cada-5-min
+    runtime: python
+    schedule: "*/5 * * * *"
+    branch: claude/ahiga-monitoring-system-wdrwd3
+    buildCommand: pip install requests
+    startCommand: python tick.py
+    envVars:
+      - key: AHIGA_URL
+        sync: false
+      - key: AHIGA_ADMIN_TOKEN
+        sync: false
+      - key: AHIGA_GATEWAY_URL
+        sync: false
+      - key: TICK_GATEWAY_USUARIO
+        value: tick
+      - key: TICK_GATEWAY_TOKEN
+        sync: false
