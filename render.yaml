@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: ahiga
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    # 1 worker: o agendador (rota vermelha / evolução) roda dentro do processo
+    startCommand: gunicorn main:app --workers 1 --threads 8 --timeout 180
+    envVars:
+      - key: AHIGA_ADMIN_TOKEN
+        generateValue: true
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
