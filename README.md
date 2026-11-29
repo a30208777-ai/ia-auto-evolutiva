@@ -48,8 +48,36 @@ Rotas de admin precisam de `Authorization: Bearer <AHIGA_ADMIN_TOKEN>`.
 ### Como o modo economia chega no servidor da empresa
 Uma Ahiga instalada em outro servidor usa `AHIGA_CENTRAL_URL` (a sua) e `AHIGA_DOMINIO`. Ela avisa a central de hora em hora (`/instancias/heartbeat`) e pergunta `/licenca` a cada 10 min. Quem usa a sua Ahiga direto pela API também é pego pelo `Origin` do pedido.
 
-## Supabase
-Ainda não conectado: tudo fica em `dados/*.json`. Para conectar, rode `supabase/schema.sql` no SQL Editor e coloque `SUPABASE_URL` e `SUPABASE_SERVICE_KEY` no `.env` — nada mais muda.
+## Banco: Ahiga → Gateway (Render) → Supabase
+
+A Ahiga **não tem a chave do Supabase**. Ela fala com o **gateway** (`gateway/app.py`, serviço `ahiga-gateway` no Render), que é o único com a chave.
+
+```
+Ahiga ──(usuário + token + IP + texto)──> Gateway no Render ──> Supabase
+```
+
+Todo pedido vai em `POST /executar` com `Authorization: Bearer <token>`:
+```json
+{"usuario": "ahiga", "ip": "1.2.3.4", "texto": {"acao": "listar", "tabela": "ahiga_casos"}}
+{"usuario": "dono",  "ip": "1.2.3.4", "mensagem": "pergunta para as IAs"}
+```
+O gateway confere:
+1. o usuário e o token (ele guarda só o hash SHA-256);
+2. se o IP real está na lista do usuário e é igual ao `ip` enviado (`GET /meu-ip` mostra o seu);
+3. a permissão para a ação;
+4. a operação.
+
+Só existem `listar`, `inserir`, `atualizar` (1 linha por id, só em casos/instâncias) e `contar`. **Apagar não existe**, SQL livre não é aceito, e tabelas e colunas passam por uma lista branca. Depois de 10 tokens errados, o IP fica bloqueado por 15 min. Toda escrita, e tudo que é recusado, vai para `ahiga_auditoria`.
+
+**Segunda trava no próprio Supabase:** o `schema.sql` revoga `DELETE`/`TRUNCATE`. Nem a chave do gateway consegue apagar.
+
+### Como ligar
+1. Rode `supabase/schema.sql` no SQL Editor do Supabase.
+2. Gere o token da Ahiga com `python -m gateway.gerar_token ahiga listar,inserir,atualizar,contar "*"`.
+3. No Render, no serviço **ahiga-gateway**, coloque `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `GATEWAY_USUARIOS` (o JSON que o comando mostrou) e `GATEWAY_AHIGA_URL`.
+4. No serviço **ahiga**, coloque `AHIGA_GATEWAY_URL` e `AHIGA_GATEWAY_TOKEN` (o token).
+
+O Render muda o IP de saída da Ahiga, então para ela use `"ips": ["*"]` (o token protege). Para você (ex.: celular), use o seu IP.
 
 ## Testes
 ```bash

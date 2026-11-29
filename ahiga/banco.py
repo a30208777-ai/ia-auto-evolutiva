@@ -1,8 +1,9 @@
 """Banco de dados da Ahiga.
 
-Usa o Supabase (REST) quando SUPABASE_URL e SUPABASE_SERVICE_KEY estão no .env.
-Enquanto você não conecta, guarda tudo em arquivos JSON na pasta `dados/`.
-As tabelas estão em supabase/schema.sql.
+A Ahiga NUNCA fala direto com o Supabase. Ela fala com o GATEWAY no Render
+(AHIGA_GATEWAY_URL), que confere usuário + token + IP e só então fala com o Supabase.
+O gateway não tem operação de apagar. Sem gateway configurado, usa arquivos JSON em `dados/`.
+As tabelas estão em supabase/schema.sql. O gateway está em gateway/app.py.
 """
 import json
 import os
@@ -133,14 +134,70 @@ class BancoSupabase:
             return 0
 
 
+class ErroGateway(Exception):
+    pass
+
+
+class BancoGateway:
+    """Cliente do gateway: manda {usuario, ip, texto} com o token, nunca a chave do Supabase."""
+    nome = "gateway (Render -> Supabase)"
+
+    def __init__(self, url, usuario, token):
+        self.url, self.usuario, self.token = url.rstrip("/"), usuario, token
+        self._ip = None
+
+    def meu_ip(self):
+        if self._ip is None:
+            try:
+                r = requests.get(self.url + "/meu-ip", timeout=15)
+                self._ip = r.json().get("ip", "")
+            except (requests.RequestException, ValueError):
+                self._ip = ""
+        return self._ip
+
+    def _executar(self, operacao):
+        corpo = {"usuario": self.usuario, "ip": self.meu_ip(), "texto": operacao}
+        try:
+            r = requests.post(self.url + "/executar", json=corpo, timeout=30,
+                              headers={"Authorization": "Bearer " + self.token})
+        except requests.RequestException as e:
+            raise ErroGateway(f"gateway fora do ar: {e}") from e
+        try:
+            dados = r.json()
+        except ValueError:
+            raise ErroGateway(f"gateway HTTP {r.status_code}")
+        if r.status_code >= 400 or not dados.get("ok"):
+            if r.status_code == 403 and "ip" in str(dados.get("erro", "")).lower():
+                self._ip = None  # IP pode ter mudado; descobre de novo no próximo pedido
+            raise ErroGateway(dados.get("erro") or f"gateway HTTP {r.status_code}")
+        return dados.get("resultado")
+
+    def inserir(self, tabela, linha):
+        linha = dict(linha)
+        linha.setdefault("id", novo_id())
+        linha.setdefault("criado_em", agora())
+        return self._executar({"acao": "inserir", "tabela": tabela, "dados": linha})
+
+    def listar(self, tabela, filtros=None, ordem=None, desc=False, limite=None):
+        return self._executar({"acao": "listar", "tabela": tabela, "filtros": filtros or {},
+                               "ordem": ordem, "desc": desc, "limite": limite})
+
+    def atualizar(self, tabela, id_, campos):
+        return self._executar({"acao": "atualizar", "tabela": tabela, "id": id_,
+                               "dados": campos})
+
+    def contar(self, tabela):
+        return self._executar({"acao": "contar", "tabela": tabela})
+
+
 _banco = None
 
 
 def banco():
     global _banco
     if _banco is None:
-        if config.SUPABASE_URL and config.SUPABASE_KEY:
-            _banco = BancoSupabase(config.SUPABASE_URL, config.SUPABASE_KEY)
+        if config.GATEWAY_URL:
+            _banco = BancoGateway(config.GATEWAY_URL, config.GATEWAY_USUARIO, config.GATEWAY_TOKEN)
         else:
             _banco = BancoLocal(config.DADOS_DIR)
     return _banco

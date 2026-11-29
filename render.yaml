@@ -1,4 +1,5 @@
 services:
+  # A IA. Não tem chave do Supabase: fala só com o gateway.
   - type: web
     name: ahiga
     runtime: python
@@ -8,7 +9,25 @@ services:
     envVars:
       - key: AHIGA_ADMIN_TOKEN
         generateValue: true
+      - key: AHIGA_GATEWAY_URL
+        sync: false   # https://ahiga-gateway.onrender.com
+      - key: AHIGA_GATEWAY_USUARIO
+        value: ahiga
+      - key: AHIGA_GATEWAY_TOKEN
+        sync: false   # gerado com: python -m gateway.gerar_token
+
+  # O portão: único serviço com a chave do Supabase.
+  - type: web
+    name: ahiga-gateway
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn gateway.app:app --workers 2 --threads 4 --timeout 200
+    envVars:
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_SERVICE_KEY
         sync: false
+      - key: GATEWAY_USUARIOS
+        sync: false   # JSON com os usuários (só hash do token)
+      - key: GATEWAY_AHIGA_URL
+        sync: false   # https://ahiga.onrender.com  (para as mensagens às IAs)

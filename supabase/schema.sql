@@ -61,3 +61,24 @@ alter table ahiga_prompts    enable row level security;
 alter table ahiga_casos      enable row level security;
 alter table ahiga_instancias enable row level security;
 alter table ahiga_visitados  enable row level security;
+
+-- Registro de tudo que passa pelo gateway (só o gateway escreve aqui).
+create table if not exists ahiga_auditoria (
+  id text primary key,
+  criado_em double precision not null,
+  usuario text,
+  ip text,
+  acao text,
+  tabela text,
+  ok boolean,
+  detalhe text
+);
+alter table ahiga_auditoria enable row level security;
+
+-- SEGUNDA TRAVA: ninguém apaga nada, nem com a chave service_role do gateway.
+-- (Para apagar de propósito, só você no SQL Editor do painel, que usa outro usuário.)
+revoke delete, truncate on ahiga_licoes, ahiga_prompts, ahiga_casos, ahiga_instancias,
+  ahiga_visitados, ahiga_auditoria from anon, authenticated, service_role;
+-- A auditoria também não pode ser alterada, só receber linhas novas.
+revoke update on ahiga_auditoria, ahiga_licoes, ahiga_prompts, ahiga_visitados
+  from anon, authenticated, service_role;

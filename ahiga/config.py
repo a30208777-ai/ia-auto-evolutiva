@@ -47,7 +47,12 @@ PORTA = env_int("PORT", 8080)
 ADMIN_TOKEN = env("AHIGA_ADMIN_TOKEN")  # protege as rotas de administração
 DADOS_DIR = env("AHIGA_DADOS_DIR", "dados")  # banco local enquanto o Supabase não está ligado
 
-# ---- Supabase (ainda vai ser conectado) ----
+# ---- Banco: a Ahiga fala com o GATEWAY no Render, nunca direto com o Supabase ----
+GATEWAY_URL = env("AHIGA_GATEWAY_URL").rstrip("/")
+GATEWAY_USUARIO = env("AHIGA_GATEWAY_USUARIO", "ahiga")
+GATEWAY_TOKEN = env("AHIGA_GATEWAY_TOKEN")
+
+# ---- Só o GATEWAY usa isto (não coloque no .env da Ahiga) ----
 SUPABASE_URL = env("SUPABASE_URL").rstrip("/")
 SUPABASE_KEY = env("SUPABASE_SERVICE_KEY") or env("SUPABASE_KEY")
 
