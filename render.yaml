@@ -6,7 +6,7 @@ services:
     plan: free
     branch: claude/ahiga-monitoring-system-wdrwd3
     buildCommand: pip install -r requirements.txt
-    # 1 worker: o agendador roda dentro do processo
+    # 1 worker: o agendador interno (a cada 5 min) roda dentro do processo
     startCommand: gunicorn main:app --workers 1 --threads 8 --timeout 300
     envVars:
       - key: AHIGA_ADMIN_TOKEN
@@ -42,24 +42,4 @@ services:
       - key: GATEWAY_GITHUB_TOKEN
         sync: false
       - key: GATEWAY_BACKUP_CHAVE
-        sync: false
-
-  # A cada 5 minutos: acorda os dois e manda trabalhar.
-  - type: cron
-    name: ahiga-a-cada-5-min
-    runtime: python
-    schedule: "*/5 * * * *"
-    branch: claude/ahiga-monitoring-system-wdrwd3
-    buildCommand: pip install requests
-    startCommand: python tick.py
-    envVars:
-      - key: AHIGA_URL
-        sync: false
-      - key: AHIGA_ADMIN_TOKEN
-        sync: false
-      - key: AHIGA_GATEWAY_URL
-        sync: false
-      - key: TICK_GATEWAY_USUARIO
-        value: tick
-      - key: TICK_GATEWAY_TOKEN
         sync: false

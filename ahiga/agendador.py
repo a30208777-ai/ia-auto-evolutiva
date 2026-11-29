@@ -1,6 +1,6 @@
 """A própria Ahiga abre a rota vermelha, confere prazos, revisa arquivos e se auto-evolui.
 
-Roda de dois jeitos (os dois chamam passo()):
+Roda de dois jeitos (os dois chamam passo()). No Render hoje só o primeiro está ligado:
   - por dentro: uma thread que chama passo() a cada 30 s (quando o servidor está acordado);
   - por fora: o Cron Job do Render chama POST /tick a cada 5 min (acorda o servidor no
     plano grátis, que dorme depois de 15 min sem visitas).
