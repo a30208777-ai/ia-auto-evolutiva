@@ -1,0 +1,48 @@
+services:
+  # A IA. Não tem chave do Supabase: fala só com o gateway.
+  - type: web
+    name: ahiga
+    runtime: python
+    plan: free
+    branch: claude/ahiga-monitoring-system-wdrwd3
+    buildCommand: pip install -r requirements.txt
+    # 1 worker: o agendador interno (a cada 5 min) roda dentro do processo
+    startCommand: gunicorn main:app --workers 1 --threads 8 --timeout 300
+    envVars:
+      - key: AHIGA_ADMIN_TOKEN
+        sync: false
+      - key: AHIGA_GATEWAY_URL
+        sync: false
+      - key: AHIGA_GATEWAY_USUARIO
+        value: ahiga
+      - key: AHIGA_GATEWAY_TOKEN
+        fromService:
+          type: web
+          name: ahiga-gateway
+          envVarKey: AHIGA_GATEWAY_TOKEN
+      - key: COHERE_API_KEY
+        sync: false
+      - key: GLM_API_KEY
+        sync: false
+
+  # O portão: único serviço com a chave do Supabase e o token do GitHub.
+  - type: web
+    name: ahiga-gateway
+    runtime: python
+    plan: free
+    branch: claude/ahiga-monitoring-system-wdrwd3
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn gateway.app:app --workers 1 --threads 8 --timeout 300
+    envVars:
+      - key: SUPABASE_URL
+        value: https://tqaeshtsngdagjuwszyz.supabase.co
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: AHIGA_GATEWAY_TOKEN
+        generateValue: true
+      - key: GATEWAY_AHIGA_URL
+        sync: false
+      - key: GATEWAY_GITHUB_TOKEN
+        sync: false
+      - key: GATEWAY_BACKUP_CHAVE
+        generateValue: true
