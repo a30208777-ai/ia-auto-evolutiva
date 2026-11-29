@@ -73,11 +73,41 @@ Só existem `listar`, `inserir`, `atualizar` (1 linha por id, só em casos/inst�
 
 ### Como ligar
 1. ✅ Já feito: as tabelas e as travas estão no projeto Supabase **Ia ahiga** (`https://tqaeshtsngdagjuwszyz.supabase.co`).
-2. Gere o token da Ahiga com `python -m gateway.gerar_token ahiga listar,inserir,atualizar,contar "*"`.
+2. Gere o token da Ahiga com `python -m gateway.gerar_token ahiga listar,inserir,atualizar,contar,arquivos "*"`.
 3. No Render, no serviço **ahiga-gateway**, coloque `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `GATEWAY_USUARIOS` (o JSON que o comando mostrou) e `GATEWAY_AHIGA_URL`.
 4. No serviço **ahiga**, coloque `AHIGA_GATEWAY_URL` e `AHIGA_GATEWAY_TOKEN` (o token).
 
 O Render muda o IP de saída da Ahiga, então para ela use `"ips": ["*"]` (o token protege). Para você (ex.: celular), use o seu IP.
+
+## No Render (já criado)
+
+| Serviço | URL |
+|---|---|
+| ahiga | https://ahiga.onrender.com (rota laranja: `/laranja`) |
+| ahiga-gateway | https://ahiga-gateway.onrender.com |
+
+O timer interno roda as tarefas a cada 5 min: revisão de arquivos, prazos da rota vermelha e checagem de backup. No plano grátis o Render dorme depois de 15 min sem visitas, e aí o timer para até alguém acessar. Se quiser que ele nunca pare, dá para ligar o `tick.py` como Cron Job (pago) ou numa GitHub Action.
+
+**Segredos que você coloca no painel do Render** (Environment):
+
+| Serviço | Variável | De onde vem |
+|---|---|---|
+| ahiga-gateway | `SUPABASE_SERVICE_KEY` | Supabase → Settings → API Keys → secret key |
+| ahiga-gateway | `GATEWAY_USUARIOS` | JSON que `python -m gateway.gerar_token` mostra |
+| ahiga-gateway | `GATEWAY_GITHUB_TOKEN` | GitHub → token fine-grained só do Ahiga-ia, Contents: Read and write |
+| ahiga-gateway | `GATEWAY_BACKUP_CHAVE` | `python -m gateway.restaurar --gerar-chave` (guarde uma cópia!) |
+| ahiga | `AHIGA_GATEWAY_TOKEN` | TOKEN que `python -m gateway.gerar_token` mostra |
+| ahiga | `AHIGA_ADMIN_TOKEN` | uma senha grande sua |
+| ahiga | `COHERE_API_KEY`, `GLM_API_KEY`… | chaves das IAs |
+
+## Revisão de arquivos (bucket `ahiga-revisao`, até 50 MB)
+`POST /arquivos` (campo `arquivo`) ou `/arquivo caminho` no `cliente.py`. Cada Ahiga, de todos os usuários, faz cada IA dela votar **aprender / ignorar / perigoso**. O gateway garante 1 voto por arquivo + usuário + IA. Com 3 votos (`AHIGA_VOTOS_MINIMOS`), ou depois de 24 h com pelo menos 1, o juiz conta: **vence o mais marcado** (no empate, o mais cauteloso). Se vencer "aprender", viram até 3 lições. As IAs revisam texto, código, PDF e DOCX; os outros tipos ficam guardados como `sem_texto`.
+
+## Backup para o GitHub (Ahiga-ia)
+Todo dia às 23:30 (Brasília), e quando o Supabase passa de 80% do limite (500 MB de banco / 1 GB de arquivos), o gateway manda para `a30208777-ai/Ahiga-ia` as linhas novas, as tabelas que mudam e os arquivos novos do bucket. O repositório é **público**, então tudo vai **criptografado** (AES-256-GCM). Para abrir: `python -m gateway.restaurar <clone do Ahiga-ia>`.
+
+## Cliente (Termux agora, APK depois)
+`AHIGA_URL=https://ahiga.onrender.com python cliente.py`. Comandos: `/arquivo`, `/arquivos`, `/bom`, `/ruim correção`, `/status`. A Ahiga aprende com cada conversa, com os 👍/👎 e com os arquivos aprovados. A cada 6 h ela reescreve o próprio prompt usando essas lições.
 
 ## Testes
 ```bash
