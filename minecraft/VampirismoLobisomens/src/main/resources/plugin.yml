@@ -1,0 +1,13 @@
+name: VampirismoLobisomens
+version: '${project.version}'
+main: br.vl.vampirismo.VampirismoPlugin
+api-version: '26.3'
+description: Chegou a hora da batalha lendária
+commands:
+  raca:
+    description: Mostra sua raça ou reseta a raça de um jogador
+    usage: /raca [resetar [jogador]]
+permissions:
+  vl.admin:
+    description: Permite /raca resetar
+    default: op

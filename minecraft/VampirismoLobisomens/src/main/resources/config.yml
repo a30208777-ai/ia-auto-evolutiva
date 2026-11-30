@@ -1,0 +1,4 @@
+# true = os itens usam os modelos/texturas do pacote "resourcepack" (vl:...).
+# Deixe false se os jogadores NÃO tiverem o pacote de texturas, senão os itens
+# aparecem com textura roxa/preta. Com false eles usam itens vanilla parecidos.
+pacote-de-texturas: false
