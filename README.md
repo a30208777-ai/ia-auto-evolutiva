@@ -108,6 +108,26 @@ Todo dia às 23:30 (Brasília), e quando o Supabase passa de 80% do limite (500 
 ## Cliente (Termux agora, APK depois)
 `AHIGA_URL=https://ahiga.onrender.com python cliente.py`. Comandos: `/arquivo`, `/arquivos`, `/bom`, `/ruim correção`, `/status`. A Ahiga aprende com cada conversa, com os 👍/👎 e com os arquivos aprovados. A cada 6 h ela reescreve o próprio prompt usando essas lições.
 
+## Auto-melhoria por pesquisa (a cada minuto)
+A Ahiga pesquisa sozinha como ficar melhor e propõe **3 melhorias**. Você escolhe 1 e ela aplica na hora.
+
+1. **A cada minuto**, se não houver propostas esperando, ela:
+   - olha o que anda fraco (respostas com 👎, perguntas recentes, o prompt atual);
+   - decide o que pesquisar;
+   - **pesquisa na internet** (Tavily/Brave se tiver chave, senão DuckDuckGo e Wikipedia) e lê as páginas;
+   - propõe 3 melhorias com as fontes, sem repetir as que já vieram antes.
+2. Você escolhe com `/escolher 1|2|3` no `ahiga_termux.py` (ele avisa sozinho quando chegam). Também dá pela rota `POST /melhorias/escolher {"numero": 2}`, com o token de admin.
+3. Ela aplica a escolhida, descarta as outras 2 e começa a próxima pesquisa. Se ninguém escolher em 60 min, as propostas expiram e ela pesquisa de novo.
+
+Uma melhoria **nunca mexe no código** dela nem nas regras fixas e termos de uso. Ela só pode:
+- **prompt:** acrescentar uma instrução;
+- **conhecimento:** acrescentar até 3 fatos à memória;
+- **ajuste:** mudar `max_consultadas` (1–6), `temperatura` (0–1,2), `max_tokens` (200–2000), `estilo` (curto, normal ou detalhado) e `pesquisar_sempre`.
+
+**Nas respostas**, ela também pesquisa na internet sozinha quando a pergunta pede: notícias, preços, "hoje", "quem ganhou", "pesquise…", ou sempre, se você escolher o ajuste `pesquisar_sempre`. As fontes aparecem como [1], [2].
+
+Para escolher pelo Termux, ponha o seu `AHIGA_ADMIN_TOKEN` em `"admin_token"` no `config.json` da pasta da Ahiga.
+
 ## Testes
 ```bash
 python -m pytest -q

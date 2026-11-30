@@ -31,7 +31,7 @@ import requests
 AES_MAGICA = b"AHG1"
 SO_INSERE = ["ahiga_licoes", "ahiga_prompts", "ahiga_opinioes", "ahiga_auditoria",
              "ahiga_visitados", "ahiga_backups"]
-MUDAM = ["ahiga_casos", "ahiga_instancias", "ahiga_arquivos"]
+MUDAM = ["ahiga_casos", "ahiga_instancias", "ahiga_arquivos", "ahiga_melhorias"]
 PARTE_MAX = 40 * 1024 * 1024        # cada arquivo no GitHub fica abaixo de 50 MB
 COMMIT_MAX = 150 * 1024 * 1024      # divide em vários commits se passar disso
 BRT = timezone(timedelta(hours=-3))

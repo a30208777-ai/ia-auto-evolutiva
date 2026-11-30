@@ -86,3 +86,25 @@ revoke update on ahiga_auditoria, ahiga_licoes, ahiga_prompts, ahiga_visitados
 -- Só o gateway (service_role) usa o banco: as chaves públicas não acessam nada.
 revoke all on ahiga_licoes, ahiga_prompts, ahiga_casos, ahiga_instancias,
   ahiga_visitados, ahiga_auditoria from anon, authenticated;
+
+-- Auto-melhoria por pesquisa: 3 propostas por vez, o usuário escolhe 1.
+create table if not exists ahiga_melhorias (
+  id text primary key,
+  criado_em double precision not null,
+  lote text not null,
+  numero integer,
+  titulo text,
+  descricao text,
+  tipo text not null,          -- prompt | conhecimento | ajuste
+  conteudo text,
+  ajustes jsonb default '{}',
+  fontes jsonb default '[]',
+  status text not null,        -- proposta | aplicada | descartada | expirada | erro
+  autor text,
+  aplicado_em double precision,
+  erro text
+);
+create index if not exists ahiga_melhorias_status on ahiga_melhorias (status, criado_em);
+alter table ahiga_melhorias enable row level security;
+revoke all on ahiga_melhorias from anon, authenticated;
+revoke delete, truncate on ahiga_melhorias from service_role;

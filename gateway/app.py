@@ -53,6 +53,9 @@ TABELAS = {
                        "backup_em"},
     "ahiga_opinioes": {"id", "criado_em", "arquivo_id", "usuario", "ia", "veredito",
                        "comentario"},
+    "ahiga_melhorias": {"id", "criado_em", "lote", "numero", "titulo", "descricao", "tipo",
+                        "conteudo", "ajustes", "fontes", "status", "autor", "aplicado_em",
+                        "erro"},
 }
 # Tabelas que podem ser atualizadas, e QUAIS colunas (as outras só recebem linhas novas).
 ATUALIZAVEIS = {
@@ -60,6 +63,8 @@ ATUALIZAVEIS = {
     "ahiga_instancias": TABELAS["ahiga_instancias"],
     # o arquivo em si (dono, nome, caminho, tamanho, hash) nunca muda; só o julgamento
     "ahiga_arquivos": {"status", "votos", "veredito", "licao", "julgado_em"},
+    # a proposta em si não muda depois de criada; só o que aconteceu com ela
+    "ahiga_melhorias": {"status", "aplicado_em", "erro"},
 }
 # Tabelas onde clientes NÃO inserem direto (arquivo novo só por POST /arquivo).
 SO_PELO_GATEWAY = {"ahiga_arquivos"}
@@ -71,6 +76,7 @@ LIMITE_MAX = 500
 STATUS_VALIDOS = {
     "ahiga_casos": {"suspeito", "avisado", "economia", "resolvido", "sem_email", "erro_email"},
     "ahiga_arquivos": {"em_revisao", "aprovado", "ignorado", "perigoso", "sem_texto"},
+    "ahiga_melhorias": {"proposta", "aplicada", "descartada", "expirada", "erro"},
 }
 MAX_ARQUIVO = 50 * 1024 * 1024
 app_config_max = MAX_ARQUIVO + 1024 * 1024
@@ -180,11 +186,17 @@ def _limpar_dados(tabela, dados):
     for k, v in dados.items():
         if isinstance(v, str) and len(v) > 5000:
             raise Recusado(f"campo {k} grande demais")
-        if isinstance(v, list) and (len(v) > 50 or not all(_escalar(x) for x in v)):
+        if isinstance(v, list) and (len(v) > 50 or not all(
+                _escalar(x) and not (isinstance(x, str) and len(x) > 500) for x in v)):
             raise Recusado(f"lista inválida em {k}")
         if isinstance(v, dict):
-            if k != "votos" or len(v) > 10 or not all(
-                    isinstance(x, int) and isinstance(c, str) and len(c) < 30 for c, x in v.items()):
+            if k == "votos":
+                ok = all(isinstance(x, int) for x in v.values())
+            elif k == "ajustes":
+                ok = all(_escalar(x) and not (isinstance(x, str) and len(x) > 30) for x in v.values())
+            else:
+                ok = False
+            if not ok or len(v) > 10 or not all(isinstance(c, str) and len(c) < 30 for c in v):
                 raise Recusado(f"objeto não permitido em {k}")
     if "status" in dados and dados["status"] not in STATUS_VALIDOS.get(tabela, set()):
         raise Recusado("status inválido")

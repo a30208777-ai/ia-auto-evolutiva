@@ -10,7 +10,8 @@ Rodar:
 
 A Ahiga tem uma PASTA SÓ DELA no celular (criada sozinha):
     /storage/emulated/0/Ahiga     (ou ~/Ahiga se o Termux não tiver acesso ao armazenamento)
-        config.json     endereço do servidor e seu nome
+        config.json     endereço do servidor, seu nome e (para escolher melhorias)
+                        o "admin_token" = o AHIGA_ADMIN_TOKEN do Render
         conversas/      todas as conversas, uma por dia (.txt)
         enviar/         JOGUE ARQUIVOS AQUI (até 50 MB): ela manda para a revisão das IAs
                         sozinha e move para enviar/enviados/
@@ -19,6 +20,8 @@ A Ahiga tem uma PASTA SÓ DELA no celular (criada sozinha):
 A Ahiga só lê e escreve DENTRO desta pasta — nunca no resto do celular.
 
 Comandos:
+    /melhorias           as 3 melhorias que a Ahiga pesquisou sozinha (avisa a cada minuto)
+    /escolher 1|2|3      escolhe uma; ela aplica na hora e começa a pesquisar a próxima
     /salvar nome.txt     salva a última resposta em arquivos/
     /ler nome.txt [pergunta]   manda um arquivo da pasta para a Ahiga ler e responder
     /pasta               mostra o que tem na pasta
@@ -86,7 +89,7 @@ def dentro_da_pasta(nome, sub="arquivos"):
 
 def ler_config():
     caminho = os.path.join(PASTA, "config.json")
-    cfg = {"servidor": SERVIDOR_PADRAO, "nome": ""}
+    cfg = {"servidor": SERVIDOR_PADRAO, "nome": "", "admin_token": ""}
     try:
         with open(caminho, encoding="utf-8") as f:
             cfg.update(json.load(f))
@@ -108,12 +111,13 @@ def registrar(quem, texto):
 
 # ---------------------------------------------------------------- servidor
 class Ahiga:
-    def __init__(self, servidor):
+    def __init__(self, servidor, admin_token=""):
         self.url = servidor
+        self.admin = admin_token
         self.historico = []
         self.ultima = None  # (pergunta, resposta)
 
-    def pedir(self, metodo, rota, timeout=240, **kw):
+    def pedir(self, metodo, rota, timeout=240, **kw):  # noqa: C901
         """O Render grátis dorme: a primeira chamada pode levar ~1 min para acordar."""
         for tentativa in range(4):
             try:
@@ -300,14 +304,72 @@ def cmd_avaliar(ahiga, nota, correcao=""):
     return "⚠ " + (j.get("erro") or j.get("motivo") or "não aprendeu")
 
 
+def mostrar_melhorias(j):
+    props = j.get("propostas") or []
+    if not props:
+        est = j.get("estado") or {}
+        if est.get("pesquisando"):
+            return "🔎 a Ahiga está pesquisando melhorias agora..."
+        return ("nenhuma melhoria esperando — ela pesquisa sozinha a cada "
+                f"{j.get('a_cada_minutos', 1)} min" + (f"\n  (último erro: {est['ultimo_erro']})"
+                                                       if est.get("ultimo_erro") else ""))
+    linhas = ["🔎 A Ahiga pesquisou e propõe 3 melhorias — escolha com /escolher 1, 2 ou 3:"]
+    for m in props:
+        linhas.append(f"\n  {m['numero']}) {m['titulo']}  [{m['tipo']}]\n     {m['descricao']}")
+        if m.get("tipo") == "ajuste":
+            linhas.append(f"     muda: {m.get('ajustes')}")
+        elif m.get("conteudo"):
+            linhas.append("     " + m["conteudo"][:300].replace("\n", "\n     "))
+        if m.get("fontes"):
+            linhas.append("     fontes: " + ", ".join(m["fontes"][:3]))
+    return "\n".join(linhas)
+
+
+def cmd_melhorias(ahiga):
+    j = ahiga.pedir("GET", "/melhorias")
+    return "⚠ " + j["erro"] if "erro" in j else mostrar_melhorias(j)
+
+
+def cmd_escolher(ahiga, numero):
+    if numero not in ("1", "2", "3"):
+        return "use: /escolher 1, /escolher 2 ou /escolher 3"
+    if not ahiga.admin:
+        return (f"⚠ coloque o seu AHIGA_ADMIN_TOKEN em \"admin_token\" no arquivo "
+                f"{os.path.join(PASTA, 'config.json')} (só o dono escolhe melhorias)")
+    j = ahiga.pedir("POST", "/melhorias/escolher", json={"numero": int(numero)},
+                    headers={"Authorization": "Bearer " + ahiga.admin})
+    if j.get("ok"):
+        return f"✓ aplicada: {j['aplicada']} ({j['detalhe']}). Já vou pesquisar a próxima."
+    return "⚠ " + (j.get("erro") or j.get("motivo") or "não deu")
+
+
+def vigiar_melhorias(ahiga):
+    """Confere a cada 20 s se a Ahiga tem melhorias novas e avisa (uma vez por lote)."""
+    def laço():
+        visto = None
+        while True:
+            try:
+                j = requests.get(ahiga.url + "/melhorias", timeout=60).json()
+                props = j.get("propostas") or []
+                lote = tuple(sorted(m["id"] for m in props))
+                if props and lote != visto:
+                    visto = lote
+                    print("\n" + mostrar_melhorias(j) + "\nvocê> ", end="")
+            except Exception:
+                pass  # sem internet ou servidor dormindo: tenta de novo daqui a pouco
+            time.sleep(20)
+    threading.Thread(target=laço, daemon=True).start()
+
+
 # ---------------------------------------------------------------- principal
 def main():
     preparar_pasta()
     cfg = ler_config()
-    ahiga = Ahiga(cfg["servidor"])
+    ahiga = Ahiga(cfg["servidor"], cfg.get("admin_token", ""))
     print(f"🤖 Ahiga — servidor {ahiga.url}\n📁 pasta dela: {PASTA}\n"
           "   jogue arquivos em enviar/ para a revisão  |  /ajuda para os comandos")
     vigiar_enviar(ahiga)
+    vigiar_melhorias(ahiga)
     while True:
         try:
             texto = input("\nvocê> ").strip()
@@ -344,6 +406,10 @@ def main():
                 print(cmd_avaliar(ahiga, "ruim", resto))
             elif cmd == "/memoria":
                 print(cmd_memoria(ahiga))
+            elif cmd == "/melhorias":
+                print(cmd_melhorias(ahiga))
+            elif cmd == "/escolher":
+                print(cmd_escolher(ahiga, resto))
             elif cmd == "/status":
                 print(cmd_status(ahiga))
             elif cmd.startswith("/"):

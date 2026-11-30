@@ -15,6 +15,9 @@ Rotas:
   GET  /arquivos                 arquivos em revisão e o resultado (votos, veredito, lições)
   POST /tick                     uma rodada das tarefas (o Cron Job do Render chama a cada 5 min) [admin]
   POST /revisar                  roda agora: as IAs opinam e o juiz conta os votos          [admin]
+  GET  /melhorias                as 3 melhorias que ela pesquisou e propõe agora + histórico
+  POST /melhorias/escolher       escolhe uma das 3   {"numero": 1|2|3}                      [admin]
+  POST /melhorias/pesquisar      pesquisa de novo agora (descarta as 3 atuais)             [admin]
   POST /feedback                 👍/👎 numa resposta  {"pergunta","resposta","nota":"bom|ruim","correcao"}
   GET  /evolucao                 versão do prompt e lições aprendidas
 [admin] = precisa do cabeçalho  Authorization: Bearer <AHIGA_ADMIN_TOKEN>
@@ -27,8 +30,8 @@ from urllib.parse import urlparse
 
 from flask import Flask, jsonify, request
 
-from . import (agendador, banco, config, email_aviso, evolucao, licenca, provedores, rastreador,
-               revisao)
+from . import (agendador, banco, config, email_aviso, evolucao, licenca, melhorias, provedores,
+               rastreador, revisao)
 
 INICIO = time.time()
 app = Flask(__name__)
@@ -131,6 +134,7 @@ def laranja():
         modo_economia=licenca.em_economia(config.DOMINIO_INSTANCIA) if config.DOMINIO_INSTANCIA else False,
         agendador=agendador.estado(),
         revisao=revisao.estado(),
+        melhorias={**melhorias.estado(), "esperando_escolha": len(melhorias.pendentes())},
     )
 
 
@@ -246,6 +250,36 @@ def tick():
 @admin
 def revisar():
     return jsonify(revisao.ciclo())
+
+
+def _melhoria_publica(m):
+    return {k: m.get(k) for k in ("id", "numero", "titulo", "descricao", "tipo", "conteudo",
+                                  "ajustes", "fontes", "status", "criado_em", "aplicado_em")}
+
+
+@app.get("/melhorias")
+def melhorias_ver():
+    return jsonify(
+        propostas=[_melhoria_publica(m) for m in melhorias.pendentes()],
+        ajustes_em_vigor=melhorias.ajustes_atuais(),
+        historico=[_melhoria_publica(m) for m in melhorias.historico(20)
+                   if m["status"] in ("aplicada", "erro")],
+        estado=melhorias.estado(),
+        a_cada_minutos=melhorias.INTERVALO_MIN)
+
+
+@app.post("/melhorias/escolher")
+@admin
+def melhorias_escolher():
+    d = request.get_json(silent=True) or {}
+    r = melhorias.escolher(numero=d.get("numero"), id_=d.get("id"))
+    return jsonify(r), (200 if r["ok"] else 400)
+
+
+@app.post("/melhorias/pesquisar")
+@admin
+def melhorias_pesquisar():
+    return jsonify(melhorias.ciclo(forcar=True))
 
 
 @app.post("/feedback")
