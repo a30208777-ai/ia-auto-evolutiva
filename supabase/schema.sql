@@ -108,3 +108,7 @@ create index if not exists ahiga_melhorias_status on ahiga_melhorias (status, cr
 alter table ahiga_melhorias enable row level security;
 revoke all on ahiga_melhorias from anon, authenticated;
 revoke delete, truncate on ahiga_melhorias from service_role;
+
+-- Contas (perfil pessoal / comercial), sessões, chats, mensagens e APIs:
+-- aplicadas no projeto pelas migrações ahiga_contas_chats_apis e ahiga_contas_tres_tipos
+-- (tipo: pessoal | empresa | empresarial; empresarial exige empresa_id; e-mail único por tipo).

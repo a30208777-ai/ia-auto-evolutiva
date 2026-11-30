@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="generator" content="ahiga">
+<title>Ahiga</title>
+<style>
+:root{--fundo:#111;--cartao:#1d1d1f;--borda:#333;--texto:#eee;--fraco:#999;--azul:#1e3a5f;--acento:#4a8fe7;--aviso:#5a4310;--erro:#7a1f1f}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--fundo);color:var(--texto)}
+button,input,select{font:inherit}
+button{background:var(--acento);color:#fff;border:0;border-radius:8px;padding:10px 14px;cursor:pointer}
+button.sec{background:#2c2c2e}
+button.mini{padding:6px 10px;font-size:.85em}
+input,select{width:100%;padding:10px;border-radius:8px;border:1px solid var(--borda);background:#0b0b0c;color:var(--texto)}
+label{display:block;margin:10px 0 4px;color:var(--fraco);font-size:.9em}
+.caixa{max-width:460px;margin:24px auto;padding:16px}
+.cartao{background:var(--cartao);border:1px solid var(--borda);border-radius:12px;padding:16px;margin:12px 0}
+.abas{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.abas button{background:#2c2c2e}.abas button.on{background:var(--acento)}
+.oculto{display:none!important}
+.aviso{background:var(--aviso);padding:10px;border-radius:8px;margin:8px 0;font-size:.9em}
+.erro{background:var(--erro);padding:10px;border-radius:8px;margin:8px 0}
+#app{display:flex;height:100vh}
+#lado{width:280px;border-right:1px solid var(--borda);padding:12px;overflow:auto;flex-shrink:0}
+#principal{flex:1;display:flex;flex-direction:column;min-width:0}
+#topo{padding:10px 14px;border-bottom:1px solid var(--borda);display:flex;gap:8px;align-items:center}
+#topo .titulo{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#conteudo{flex:1;overflow:auto;padding:14px}
+.msg{margin:8px 0;padding:10px 12px;border-radius:10px;white-space:pre-wrap;word-wrap:break-word}
+.msg.user{background:var(--azul);margin-left:12%}
+.msg.assistant{background:#2a2a2a;margin-right:6%}
+#enviar{display:flex;gap:8px;padding:10px;border-top:1px solid var(--borda)}
+.item{padding:9px;border-radius:8px;cursor:pointer;margin:2px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item:hover,.item.on{background:#2c2c2e}
+.etiqueta{display:inline-block;font-size:.75em;padding:2px 8px;border-radius:99px;background:#2c2c2e;color:var(--fraco)}
+.chave{font-family:monospace;word-break:break-all;background:#000;padding:10px;border-radius:8px}
+table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid var(--borda);text-align:left;font-size:.9em}
+#menu{display:none}
+@media (max-width:720px){
+  #lado{position:fixed;inset:0 25% 0 0;background:var(--fundo);z-index:5;transform:translateX(-100%);transition:.2s}
+  #lado.aberto{transform:none}
+  #menu{display:inline-block}
+}
+</style>
+</head>
+<body>
+
+<!-- ============ ENTRAR / CRIAR CONTA ============ -->
+<div id="telaEntrada" class="caixa">
+  <h2>Ahiga <span class="etiqueta">IA auto-evolutiva</span></h2>
+  <div class="abas"><button id="abaEntrar" class="on">Entrar</button><button id="abaCriar">Criar conta</button></div>
+  <div id="erroEntrada" class="erro oculto"></div>
+
+  <form id="formEntrar" class="cartao">
+    <label>E-mail</label><input id="eEmail" type="email" required>
+    <label>Senha</label><input id="eSenha" type="password" required>
+    <label>Perfil (só se você tem conta nos dois)</label>
+    <select id="ePerfil"><option value="">—</option><option value="pessoal">Pessoal</option><option value="comercial">Comercial</option></select>
+    <p><button>Entrar</button></p>
+  </form>
+
+  <form id="formCriar" class="cartao oculto">
+    <label>Perfil</label>
+    <select id="cPerfil">
+      <option value="pessoal">Perfil pessoal — conta só minha</option>
+      <option value="empresa">Perfil comercial — criar uma EMPRESA</option>
+      <option value="empresarial">Perfil comercial — sou usuário de uma empresa (pessoal-empresarial)</option>
+    </select>
+    <div id="cCampoCodigo" class="oculto">
+      <label>Código da empresa (peça para a empresa)</label><input id="cCodigo" placeholder="EMP-XXXXXXXX">
+      <div class="aviso">⚠ Numa conta <b>pessoal-empresarial</b>, a empresa <b>vê todas as suas conversas</b>, inclusive as feitas pela API.</div>
+      <label><input id="cCiente" type="checkbox" style="width:auto"> Entendi e aceito que a empresa vê minhas conversas</label>
+    </div>
+    <label id="cNomeRotulo">Seu nome</label><input id="cNome" required>
+    <label>E-mail</label><input id="cEmail" type="email" required>
+    <label>Senha (8+ caracteres)</label><input id="cSenha" type="password" minlength="8" required>
+    <p><button>Criar conta</button></p>
+  </form>
+  <p style="text-align:center"><button class="sec" id="semConta">Conversar sem conta</button></p>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="app" class="oculto">
+  <aside id="lado">
+    <div><b id="nomeConta"></b><br><span class="etiqueta" id="rotuloConta"></span></div>
+    <div class="abas">
+      <button id="tChats" class="on">Chats</button><button id="tApis">APIs</button>
+      <button id="tEmpresa" class="oculto">Empresa</button>
+    </div>
+    <div id="ladoChats">
+      <p><button id="novoChat" style="width:100%">+ Novo chat</button></p>
+      <div id="listaChats"></div>
+    </div>
+    <div id="ladoEmpresa" class="oculto"><div id="listaEmpresa"></div></div>
+    <p><button class="sec mini" id="btnSair">Sair</button></p>
+  </aside>
+  <main id="principal">
+    <div id="topo"><button class="sec mini" id="menu">☰</button><span class="titulo" id="tituloTopo">Ahiga</span></div>
+    <div id="avisoChat" class="aviso oculto" style="margin:8px 14px"></div>
+    <div id="conteudo"></div>
+    <form id="enviar" class="oculto">
+      <input id="msg" placeholder="Pergunte algo" autocomplete="off"><button>Enviar</button>
+    </form>
+  </main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const estado = {sessao: null, conta: null, chat: null, semConta: false, historico: []};
+try { estado.sessao = localStorage.getItem("ahiga_sessao"); } catch (e) {}
+
+async function api(metodo, rota, corpo) {
+  const h = {"Content-Type": "application/json"};
+  if (estado.sessao) h.Authorization = "Bearer " + estado.sessao;
+  const r = await fetch(rota, {method: metodo, headers: h, body: corpo ? JSON.stringify(corpo) : undefined});
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(j.erro || ("erro " + r.status));
+  return j;
+}
+function mostrar(el, sim) { el.classList.toggle("oculto", !sim); }
+function erroEntrada(t) { $("erroEntrada").textContent = t; mostrar($("erroEntrada"), !!t); }
+function guardar(sessao) { estado.sessao = sessao; try { sessao ? localStorage.setItem("ahiga_sessao", sessao) : localStorage.removeItem("ahiga_sessao"); } catch (e) {} }
+function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; }
+
+// ---------- entrar / criar ----------
+$("abaEntrar").onclick = () => { $("abaEntrar").classList.add("on"); $("abaCriar").classList.remove("on"); mostrar($("formEntrar"), true); mostrar($("formCriar"), false); erroEntrada(""); };
+$("abaCriar").onclick = () => { $("abaCriar").classList.add("on"); $("abaEntrar").classList.remove("on"); mostrar($("formCriar"), true); mostrar($("formEntrar"), false); erroEntrada(""); };
+$("cPerfil").onchange = () => {
+  const v = $("cPerfil").value;
+  mostrar($("cCampoCodigo"), v === "empresarial");
+  $("cNomeRotulo").textContent = v === "empresa" ? "Nome da empresa" : "Seu nome";
+};
+$("formEntrar").onsubmit = async e => {
+  e.preventDefault(); erroEntrada("");
+  try {
+    const j = await api("POST", "/entrar", {email: $("eEmail").value, senha: $("eSenha").value, perfil: $("ePerfil").value || undefined});
+    guardar(j.sessao); iniciar(j.conta);
+  } catch (x) { erroEntrada(x.message); }
+};
+$("formCriar").onsubmit = async e => {
+  e.preventDefault(); erroEntrada("");
+  const v = $("cPerfil").value;
+  const corpo = {perfil: v === "pessoal" ? "pessoal" : "comercial", nome: $("cNome").value, email: $("cEmail").value, senha: $("cSenha").value};
+  if (v === "empresarial") { corpo.codigo_empresa = $("cCodigo").value; corpo.ciente = $("cCiente").checked; }
+  try { const j = await api("POST", "/contas", corpo); guardar(j.sessao); iniciar(j.conta); }
+  catch (x) { erroEntrada(x.message); }
+};
+$("semConta").onclick = () => { estado.semConta = true; estado.conta = null; iniciar(null); };
+$("btnSair").onclick = async () => { try { await api("POST", "/sair"); } catch (e) {} guardar(null); location.reload(); };
+$("menu").onclick = () => $("lado").classList.toggle("aberto");
+
+// ---------- app ----------
+function iniciar(conta) {
+  estado.conta = conta;
+  mostrar($("telaEntrada"), false); mostrar($("app"), true);
+  $("nomeConta").textContent = conta ? conta.nome : "Sem conta";
+  $("rotuloConta").textContent = conta ? (conta.rotulo + (conta.empresa_nome ? " · " + conta.empresa_nome : "")) : "conversa não é salva";
+  mostrar($("tEmpresa"), conta && conta.tipo === "empresa");
+  mostrar($("tApis"), !!conta);
+  mostrar($("novoChat"), !!conta);
+  if (!conta) { abrirSemConta(); return; }
+  carregarChats();
+  if (conta.tipo === "empresa") { abaEmpresa(); } else { novoOuUltimo(); }
+}
+function marcarAba(id) { ["tChats", "tApis", "tEmpresa"].forEach(t => $(t).classList.toggle("on", t === id)); }
+$("tChats").onclick = () => { marcarAba("tChats"); mostrar($("ladoChats"), true); mostrar($("ladoEmpresa"), false); novoOuUltimo(); };
+$("tApis").onclick = () => { marcarAba("tApis"); telaApis(); };
+$("tEmpresa").onclick = abaEmpresa;
+
+async function carregarChats() {
+  const {chats} = await api("GET", "/chats");
+  const lista = $("listaChats"); lista.innerHTML = "";
+  if (!chats.length) lista.appendChild(el("p", "etiqueta", "nenhum chat ainda"));
+  for (const ch of chats) {
+    const d = el("div", "item" + (estado.chat && estado.chat.id === ch.id ? " on" : ""), (ch.origem === "api" ? "🔑 " : "") + (ch.titulo || "Nova conversa"));
+    d.onclick = () => { abrirChat(ch.id); $("lado").classList.remove("aberto"); };
+    lista.appendChild(d);
+  }
+  return chats;
+}
+async function novoOuUltimo() {
+  const chats = await carregarChats();
+  if (chats.length) abrirChat(chats[0].id); else { const {chat} = await api("POST", "/chats", {}); await carregarChats(); abrirChat(chat.id); }
+}
+$("novoChat").onclick = async () => { const {chat} = await api("POST", "/chats", {}); await carregarChats(); abrirChat(chat.id); $("lado").classList.remove("aberto"); };
+
+function desenharMensagens(msgs) {
+  const c = $("conteudo"); c.innerHTML = "";
+  for (const m of msgs) c.appendChild(el("div", "msg " + m.papel, m.conteudo));
+  c.scrollTop = c.scrollHeight;
+}
+async function abrirChat(id, soLeitura) {
+  marcarAba(soLeitura ? "tEmpresa" : "tChats");
+  const rota = soLeitura ? "/empresa/conversas/" + id : "/chats/" + id;
+  const j = await api("GET", rota);
+  estado.chat = j.chat;
+  $("tituloTopo").textContent = (j.chat.titulo || "Nova conversa") + (soLeitura && j.usuario ? " — " + j.usuario.nome : "");
+  const aviso = soLeitura ? "👁 Você está vendo a conversa de um usuário da sua empresa (só leitura)." : j.chat.aviso;
+  $("avisoChat").textContent = aviso || ""; mostrar($("avisoChat"), !!aviso);
+  desenharMensagens(j.mensagens);
+  mostrar($("enviar"), !soLeitura);
+  if (!soLeitura) { carregarChats(); $("msg").focus(); }
+}
+function abrirSemConta() {
+  estado.chat = null; estado.historico = [];
+  $("tituloTopo").textContent = "Conversa sem conta";
+  $("avisoChat").textContent = "Sem conta a conversa não fica salva. Crie uma conta para ter chats e APIs.";
+  mostrar($("avisoChat"), true); $("conteudo").innerHTML = ""; mostrar($("enviar"), true);
+}
+
+$("enviar").onsubmit = async e => {
+  e.preventDefault();
+  const t = $("msg").value.trim(); if (!t) return;
+  $("msg").value = "";
+  const c = $("conteudo");
+  c.appendChild(el("div", "msg user", t));
+  const pensando = el("div", "msg assistant", "pensando…"); c.appendChild(pensando); c.scrollTop = c.scrollHeight;
+  try {
+    let j;
+    if (estado.chat) j = await api("POST", "/chats/" + estado.chat.id + "/mensagens", {mensagem: t});
+    else { j = await api("POST", "/chat", {mensagem: t, historico: estado.historico}); estado.historico.push({role: "user", content: t}, {role: "assistant", content: j.resposta}); }
+    pensando.textContent = j.resposta + (j.fontes ? "\n\n— consultou: " + j.fontes.join(", ") : "");
+    if (estado.chat) carregarChats();
+  } catch (x) { pensando.textContent = "⚠ " + x.message; }
+  c.scrollTop = c.scrollHeight;
+};
+
+// ---------- APIs ----------
+async function telaApis() {
+  mostrar($("enviar"), false); mostrar($("avisoChat"), false); estado.chat = null;
+  $("tituloTopo").textContent = "Minhas APIs";
+  const c = $("conteudo"); c.innerHTML = "";
+  const box = el("div", "cartao");
+  box.appendChild(el("p", null, "Use a Ahiga nos seus programas. Cada chave guarda as conversas num chat próprio (🔑)."));
+  const nome = el("input"); nome.placeholder = "nome da API (ex.: meu bot)";
+  const criar = el("button", null, "Criar chave");
+  const saida = el("div");
+  criar.onclick = async () => {
+    const j = await api("POST", "/apis", {nome: nome.value});
+    saida.innerHTML = "";
+    saida.appendChild(el("div", "aviso", "Guarde a chave AGORA — ela não aparece de novo:"));
+    saida.appendChild(el("div", "chave", j.chave));
+    saida.appendChild(el("pre", "chave", 'curl -X POST ' + location.origin + '/v1/chat \\\n  -H "Authorization: Bearer ' + j.chave + '" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"mensagem": "oi"}\''));
+    listar();
+  };
+  box.append(nome, el("p"), criar, saida);
+  if (estado.conta.tipo === "empresarial") box.appendChild(el("div", "aviso", "As conversas feitas pelas suas APIs também são visíveis para a sua empresa."));
+  const tabela = el("div", "cartao");
+  c.append(box, tabela);
+  async function listar() {
+    const {apis} = await api("GET", "/apis");
+    tabela.innerHTML = "<b>Chaves</b>";
+    const t = el("table"); t.innerHTML = "<tr><th>Nome</th><th>Chave</th><th>Status</th><th></th></tr>";
+    for (const a of apis) {
+      const tr = el("tr");
+      tr.append(el("td", null, a.nome), el("td", null, a.prefixo + "…"), el("td", null, a.ativa ? "ativa" : "desativada"));
+      const td = el("td");
+      if (a.ativa) { const b = el("button", "sec mini", "Desativar"); b.onclick = async () => { await api("POST", "/apis/" + a.id + "/desativar"); listar(); }; td.appendChild(b); }
+      tr.appendChild(td); t.appendChild(tr);
+    }
+    tabela.appendChild(t);
+  }
+  listar();
+  $("lado").classList.remove("aberto");
+}
+
+// ---------- empresa ----------
+async function abaEmpresa() {
+  marcarAba("tEmpresa"); mostrar($("ladoChats"), true); mostrar($("ladoEmpresa"), false);
+  mostrar($("enviar"), false); mostrar($("avisoChat"), false); estado.chat = null;
+  $("tituloTopo").textContent = "Painel da empresa";
+  const [m, cv] = await Promise.all([api("GET", "/empresa/membros"), api("GET", "/empresa/conversas")]);
+  const c = $("conteudo"); c.innerHTML = "";
+  const conv = el("div", "cartao");
+  conv.appendChild(el("p", null, "Para alguém criar uma conta pessoal-empresarial na sua empresa, passe este código:"));
+  const cod = el("div", "chave", m.codigo_convite); conv.appendChild(cod);
+  const trocar = el("button", "sec mini", "Gerar código novo (o antigo para de valer)");
+  trocar.onclick = async () => { const j = await api("POST", "/empresa/convite"); cod.textContent = j.codigo_convite; };
+  conv.append(el("p"), trocar);
+
+  const membros = el("div", "cartao"); membros.appendChild(el("b", null, "Usuários (" + m.membros.length + ")"));
+  const t = el("table"); t.innerHTML = "<tr><th>Nome</th><th>E-mail</th><th></th></tr>";
+  for (const u of m.membros) {
+    const tr = el("tr"); tr.append(el("td", null, u.nome), el("td", null, u.email));
+    const td = el("td"); const b = el("button", "sec mini", "Desativar");
+    b.onclick = async () => { if (confirm("Desativar " + u.nome + "? A pessoa não consegue mais entrar.")) { await api("POST", "/empresa/membros/" + u.id + "/desativar"); abaEmpresa(); } };
+    td.appendChild(b); tr.appendChild(td); t.appendChild(tr);
+  }
+  membros.appendChild(t);
+
+  const conversas = el("div", "cartao"); conversas.appendChild(el("b", null, "Todas as conversas dos usuários (" + cv.conversas.length + ")"));
+  for (const ch of cv.conversas) {
+    const d = el("div", "item", (ch.origem === "api" ? "🔑 " : "💬 ") + ch.usuario + " — " + (ch.titulo || "Nova conversa"));
+    d.onclick = () => abrirChat(ch.id, true);
+    conversas.appendChild(d);
+  }
+  if (!cv.conversas.length) conversas.appendChild(el("p", "etiqueta", "nenhuma conversa ainda"));
+  c.append(conv, conversas, membros);
+}
+
+// ---------- começo ----------
+(async () => {
+  if (estado.sessao) { try { const j = await api("GET", "/eu"); iniciar(j.conta); return; } catch (e) { guardar(null); } }
+})();
+</script>
+</body>
+</html>

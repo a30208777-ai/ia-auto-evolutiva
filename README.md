@@ -108,6 +108,23 @@ Todo dia às 23:30 (Brasília), e quando o Supabase passa de 80% do limite (500 
 ## Cliente (Termux agora, APK depois)
 `AHIGA_URL=https://ahiga.onrender.com python cliente.py`. Comandos: `/arquivo`, `/arquivos`, `/bom`, `/ruim correção`, `/status`. A Ahiga aprende com cada conversa, com os 👍/👎 e com os arquivos aprovados. A cada 6 h ela reescreve o próprio prompt usando essas lições.
 
+## Contas: perfil pessoal e perfil comercial
+Na página (`/`) você cria a conta e escolhe o perfil:
+
+| Conta | Perfil | O que vê |
+|---|---|---|
+| **Pessoal** | pessoal | só os próprios chats; nenhuma empresa vê |
+| **Empresa** | comercial | os próprios chats **e todas as conversas** dos usuários pessoal-empresarial dela (só leitura). Tem o código de convite e pode desativar usuários |
+| **Pessoal-empresarial** | comercial | conta criada **dentro do perfil comercial** de uma empresa, com o código dela. A empresa vê todos os chats, inclusive os feitos pela API. A pessoa precisa aceitar isso ao criar a conta, e cada chat mostra o aviso |
+
+Todas criam **chats** (ficam salvos) e **chaves de API** (`ahg_...`, aparecem uma vez só):
+```bash
+curl -X POST https://ahiga.onrender.com/v1/chat \
+  -H "Authorization: Bearer ahg_SUA_CHAVE" -H "Content-Type: application/json" \
+  -d '{"mensagem": "oi"}'
+```
+O mesmo e-mail pode ter uma conta pessoal e uma no perfil comercial. As senhas ficam guardadas com PBKDF2, e das sessões e chaves só fica o hash. O gateway não deixa trocar a empresa de uma conta ou de um chat.
+
 ## Auto-melhoria por pesquisa (a cada minuto)
 A Ahiga pesquisa sozinha como ficar melhor e propõe **3 melhorias**. Você escolhe 1 e ela aplica na hora.
 

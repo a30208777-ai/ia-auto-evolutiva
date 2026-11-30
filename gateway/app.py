@@ -56,6 +56,14 @@ TABELAS = {
     "ahiga_melhorias": {"id", "criado_em", "lote", "numero", "titulo", "descricao", "tipo",
                         "conteudo", "ajustes", "fontes", "status", "autor", "aplicado_em",
                         "erro"},
+    "ahiga_contas": {"id", "criado_em", "tipo", "nome", "email", "senha_hash", "empresa_id",
+                     "ciente_empresa_em", "codigo_convite", "ativo"},
+    "ahiga_sessoes": {"id", "criado_em", "conta_id", "token_sha256", "expira_em"},
+    "ahiga_chats": {"id", "criado_em", "conta_id", "empresa_id", "titulo", "origem",
+                    "atualizado_em"},
+    "ahiga_mensagens": {"id", "criado_em", "chat_id", "conta_id", "papel", "conteudo"},
+    "ahiga_apis": {"id", "criado_em", "conta_id", "nome", "prefixo", "chave_sha256", "ativa",
+                   "usado_em"},
 }
 # Tabelas que podem ser atualizadas, e QUAIS colunas (as outras só recebem linhas novas).
 ATUALIZAVEIS = {
@@ -65,6 +73,17 @@ ATUALIZAVEIS = {
     "ahiga_arquivos": {"status", "votos", "veredito", "licao", "julgado_em"},
     # a proposta em si não muda depois de criada; só o que aconteceu com ela
     "ahiga_melhorias": {"status", "aplicado_em", "erro"},
+    # tipo, e-mail e empresa de uma conta nunca mudam (ninguém troca de empresa por update)
+    "ahiga_contas": {"nome", "senha_hash", "codigo_convite", "ativo"},
+    "ahiga_sessoes": {"expira_em"},
+    # a empresa dona de um chat é fixa: o chat não "foge" da empresa nem entra em outra
+    "ahiga_chats": {"titulo", "atualizado_em"},
+    "ahiga_apis": {"ativa", "usado_em", "nome"},
+}
+VALORES = {  # valores aceitos em colunas específicas
+    ("ahiga_contas", "tipo"): {"pessoal", "empresa", "empresarial"},
+    ("ahiga_chats", "origem"): {"site", "api"},
+    ("ahiga_mensagens", "papel"): {"user", "assistant"},
 }
 # Tabelas onde clientes NÃO inserem direto (arquivo novo só por POST /arquivo).
 SO_PELO_GATEWAY = {"ahiga_arquivos"}
@@ -184,7 +203,10 @@ def _limpar_dados(tabela, dados):
     if ruins:
         raise Recusado(f"colunas não permitidas em {tabela}: {sorted(ruins)}")
     for k, v in dados.items():
-        if isinstance(v, str) and len(v) > 5000:
+        if (tabela, k) in VALORES and v not in VALORES[(tabela, k)]:
+            raise Recusado(f"valor inválido em {k}")
+        limite_txt = 20000 if (tabela, k) == ("ahiga_mensagens", "conteudo") else 5000
+        if isinstance(v, str) and len(v) > limite_txt:
             raise Recusado(f"campo {k} grande demais")
         if isinstance(v, list) and (len(v) > 50 or not all(
                 _escalar(x) and not (isinstance(x, str) and len(x) > 500) for x in v)):
@@ -229,8 +251,11 @@ def validar(op):
         limite = op.get("limite") or LIMITE_MAX
         if not isinstance(limite, int) or limite < 1:
             raise Recusado("limite inválido")
+        offset = op.get("offset") or 0
+        if not isinstance(offset, int) or offset < 0:
+            raise Recusado("offset inválido")
         return {"acao": acao, "tabela": tabela, "filtros": filtros, "ordem": ordem,
-                "desc": bool(op.get("desc")), "limite": min(limite, LIMITE_MAX)}
+                "desc": bool(op.get("desc")), "limite": min(limite, LIMITE_MAX), "offset": offset}
     if acao == "inserir":
         if tabela in SO_PELO_GATEWAY:
             raise Recusado(f"{tabela}: use a rota própria (POST /arquivo)")
@@ -273,7 +298,8 @@ def rodar(op, usuario):
         except _b.JaExiste:
             raise Recusado("essa IA já deu opinião sobre esse arquivo", 409)
     if op["acao"] == "listar":
-        return b.listar(op["tabela"], op["filtros"], op["ordem"], op["desc"], op["limite"])
+        return b.listar(op["tabela"], op["filtros"], op["ordem"], op["desc"], op["limite"],
+                        op.get("offset", 0))
     if op["acao"] == "inserir":
         return b.inserir(op["tabela"], op["dados"])
     if op["acao"] == "atualizar":

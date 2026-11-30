@@ -279,9 +279,9 @@ class BancoGateway:
         linha.setdefault("criado_em", agora())
         return self._executar({"acao": "inserir", "tabela": tabela, "dados": linha})
 
-    def listar(self, tabela, filtros=None, ordem=None, desc=False, limite=None):
+    def listar(self, tabela, filtros=None, ordem=None, desc=False, limite=None, offset=0):
         return self._executar({"acao": "listar", "tabela": tabela, "filtros": filtros or {},
-                               "ordem": ordem, "desc": desc, "limite": limite})
+                               "ordem": ordem, "desc": desc, "limite": limite, "offset": offset})
 
     def atualizar(self, tabela, id_, campos):
         return self._executar({"acao": "atualizar", "tabela": tabela, "id": id_,

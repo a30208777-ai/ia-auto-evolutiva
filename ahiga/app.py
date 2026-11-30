@@ -15,6 +15,15 @@ Rotas:
   GET  /arquivos                 arquivos em revisão e o resultado (votos, veredito, lições)
   POST /tick                     uma rodada das tarefas (o Cron Job do Render chama a cada 5 min) [admin]
   POST /revisar                  roda agora: as IAs opinam e o juiz conta os votos          [admin]
+  ---- contas (perfil pessoal / perfil comercial) — Authorization: Bearer <sessão ahs_...> ----
+  POST /contas                   cria conta {"perfil": "pessoal"|"comercial", "nome", "email", "senha",
+                                 "codigo_empresa"?, "ciente"?}  (comercial + código = pessoal-empresarial)
+  POST /entrar  POST /sair  GET /eu
+  GET|POST /chats   GET /chats/<id>   POST /chats/<id>/mensagens {"mensagem"}   POST /chats/<id>/renomear
+  GET|POST /apis    POST /apis/<id>/desativar
+  POST /v1/chat                  usar a Ahiga com uma chave de API: Authorization: Bearer ahg_...
+  GET  /empresa/membros   GET /empresa/conversas   GET /empresa/conversas/<id>
+  POST /empresa/convite (novo código)   POST /empresa/membros/<id>/desativar
   GET  /melhorias                as 3 melhorias que ela pesquisou e propõe agora + histórico
   POST /melhorias/escolher       escolhe uma das 3   {"numero": 1|2|3}                      [admin]
   POST /melhorias/pesquisar      pesquisa de novo agora (descarta as 3 atuais)             [admin]
@@ -23,6 +32,7 @@ Rotas:
 [admin] = precisa do cabeçalho  Authorization: Bearer <AHIGA_ADMIN_TOKEN>
 """
 import hmac
+import os
 import threading
 import time
 from functools import wraps
@@ -30,8 +40,8 @@ from urllib.parse import urlparse
 
 from flask import Flask, jsonify, request
 
-from . import (agendador, banco, config, email_aviso, evolucao, licenca, melhorias, pasta,
-               provedores, rastreador, revisao)
+from . import (agendador, banco, config, contas, email_aviso, evolucao, licenca, melhorias,
+               pasta, provedores, rastreador, revisao)
 
 INICIO = time.time()
 app = Flask(__name__)
@@ -73,25 +83,193 @@ def _dominio_do_pedido():
     return rastreador.dominio_de(origem) if origem else ""
 
 
-PAGINA = """<!doctype html><html lang="pt-br"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="generator" content="ahiga"><title>Ahiga</title>
-<style>body{font-family:system-ui;max-width:720px;margin:auto;padding:16px;background:#111;color:#eee}
-#c div{margin:8px 0;padding:10px;border-radius:8px;white-space:pre-wrap}.u{background:#1e3a5f}.a{background:#2a2a2a}
-form{display:flex;gap:8px}input{flex:1;padding:10px;border-radius:8px;border:0}button{padding:10px 16px}
-small{color:#999}</style></head><body><h2>Ahiga <small>IA auto-evolutiva</small></h2><div id="c"></div>
-<form id="f"><input id="m" placeholder="Pergunte algo" autocomplete="off"><button>Enviar</button></form>
-<script>const h=[];const c=document.getElementById('c');
-function add(t,k){const d=document.createElement('div');d.className=k;d.textContent=t;c.appendChild(d);d.scrollIntoView()}
-document.getElementById('f').onsubmit=async e=>{e.preventDefault();const i=document.getElementById('m');const t=i.value.trim();if(!t)return;i.value='';add(t,'u');
-const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mensagem:t,historico:h})});
-const j=await r.json();const txt=j.resposta||('Erro: '+j.erro);add(txt+(j.fontes?'\\n\\n— consultou: '+j.fontes.join(', '):''),'a');
-h.push({role:'user',content:t},{role:'assistant',content:txt});}</script></body></html>"""
+PAGINA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pagina.html")
 
 
 @app.get("/")
 def inicio():
-    return PAGINA
+    with open(PAGINA, encoding="utf-8") as f:
+        return f.read()
+
+
+@app.errorhandler(contas.ErroConta)
+def _erro_conta(e):
+    return jsonify(erro=str(e)), e.cod
+
+
+def _token():
+    return request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+
+
+def logado(f):
+    """Exige sessão (ahs_...). Passa a conta como primeiro argumento."""
+    @wraps(f)
+    def w(*a, **kw):
+        c, api = contas.por_token(_token())
+        if not c or api:
+            return jsonify(erro="faça login (POST /entrar) e mande Authorization: Bearer <sessão>"), 401
+        return f(c, *a, **kw)
+    return w
+
+
+def _responder(texto, historico):
+    economia = licenca.em_economia(_dominio_do_pedido())
+    res = evolucao.responder(texto, historico, economia=economia)
+    res["resposta"], salvos = pasta.aplicar_salvamentos(res["resposta"])
+    if salvos:
+        res["salvos"] = salvos
+    return res
+
+
+def _texto_pedido():
+    msg = str((request.get_json(silent=True) or {}).get("mensagem") or "").strip()[:8000]
+    if not msg:
+        raise contas.ErroConta('mande {"mensagem": "..."}')
+    return msg
+
+
+@app.post("/contas")
+def contas_criar():
+    d = request.get_json(silent=True) or {}
+    c = contas.criar(d.get("perfil"), d.get("nome"), d.get("email"), d.get("senha"),
+                     d.get("codigo_empresa"), bool(d.get("ciente")))
+    token, c = contas.entrar(d.get("email"), d.get("senha"), d.get("perfil"))
+    return jsonify(ok=True, conta=c, sessao=token), 201
+
+
+@app.post("/entrar")
+def contas_entrar():
+    d = request.get_json(silent=True) or {}
+    token, c = contas.entrar(d.get("email"), d.get("senha"), d.get("perfil"))
+    return jsonify(ok=True, conta=c, sessao=token)
+
+
+@app.post("/sair")
+def contas_sair():
+    contas.sair(_token())
+    return jsonify(ok=True)
+
+
+@app.get("/eu")
+@logado
+def eu(c):
+    return jsonify(conta=contas.publica(c))
+
+
+def _aviso_chat(c, ch):
+    if ch.get("empresa_id"):
+        emp = contas.conta(ch["empresa_id"])
+        return f"Esta conversa é visível para a empresa {emp['nome'] if emp else ''}."
+    return None
+
+
+@app.get("/chats")
+@logado
+def chats_listar(c):
+    return jsonify(chats=[dict(ch, aviso=_aviso_chat(c, ch)) for ch in contas.meus_chats(c)])
+
+
+@app.post("/chats")
+@logado
+def chats_criar(c):
+    ch = contas.criar_chat(c, (request.get_json(silent=True) or {}).get("titulo", ""))
+    return jsonify(chat=dict(ch, aviso=_aviso_chat(c, ch))), 201
+
+
+@app.get("/chats/<chat_id>")
+@logado
+def chats_ver(c, chat_id):
+    ch = contas.chat(c, chat_id)
+    return jsonify(chat=dict(ch, aviso=_aviso_chat(c, ch)), mensagens=contas.mensagens(chat_id))
+
+
+@app.post("/chats/<chat_id>/mensagens")
+@logado
+def chats_mensagem(c, chat_id):
+    try:
+        return jsonify(contas.conversar(c, chat_id, _texto_pedido(), _responder))
+    except provedores.ErroIA as e:
+        return jsonify(erro=str(e)), 503
+
+
+@app.post("/chats/<chat_id>/renomear")
+@logado
+def chats_renomear(c, chat_id):
+    titulo = str((request.get_json(silent=True) or {}).get("titulo") or "").strip()
+    if not titulo:
+        raise contas.ErroConta('mande {"titulo": "..."}')
+    return jsonify(chat=contas.renomear_chat(c, chat_id, titulo))
+
+
+@app.get("/apis")
+@logado
+def apis_listar(c):
+    return jsonify(apis=contas.minhas_apis(c))
+
+
+@app.post("/apis")
+@logado
+def apis_criar(c):
+    chave, api = contas.criar_api(c, (request.get_json(silent=True) or {}).get("nome", ""))
+    return jsonify(api=api, chave=chave,
+                   aviso="Guarde a chave agora: ela não aparece de novo."), 201
+
+
+@app.post("/apis/<api_id>/desativar")
+@logado
+def apis_desativar(c, api_id):
+    contas.desativar_api(c, api_id)
+    return jsonify(ok=True)
+
+
+@app.post("/v1/chat")
+def api_chat():
+    """Usar a Ahiga com uma chave de API. Cada chave guarda as conversas num chat próprio."""
+    c, api = contas.por_token(_token())
+    if not c or not api:
+        return jsonify(erro="chave de API inválida (Authorization: Bearer ahg_...)"), 401
+    ch = contas.chat_da_api(c, api)
+    try:
+        res = contas.conversar(c, ch["id"], _texto_pedido(), _responder)
+    except provedores.ErroIA as e:
+        return jsonify(erro=str(e)), 503
+    return jsonify(resposta=res["resposta"], chat_id=ch["id"], fontes=res.get("fontes"),
+                   aviso=_aviso_chat(c, ch))
+
+
+@app.get("/empresa/membros")
+@logado
+def empresa_membros(c):
+    return jsonify(membros=contas.membros(c), codigo_convite=c.get("codigo_convite"))
+
+
+@app.post("/empresa/convite")
+@logado
+def empresa_convite(c):
+    return jsonify(codigo_convite=contas.novo_codigo_convite(c))
+
+
+@app.get("/empresa/conversas")
+@logado
+def empresa_conversas(c):
+    return jsonify(conversas=contas.conversas_da_empresa(c))
+
+
+@app.get("/empresa/conversas/<chat_id>")
+@logado
+def empresa_conversa(c, chat_id):
+    if c["tipo"] != "empresa":
+        raise contas.ErroConta("só contas de empresa", 403)
+    ch = contas.chat(c, chat_id)
+    dono = contas.conta(ch["conta_id"])
+    return jsonify(chat=ch, usuario=contas.publica(dono), mensagens=contas.mensagens(chat_id))
+
+
+@app.post("/empresa/membros/<membro_id>/desativar")
+@logado
+def empresa_desativar(c, membro_id):
+    contas.desativar_membro(c, membro_id)
+    return jsonify(ok=True)
 
 
 @app.post("/chat")
