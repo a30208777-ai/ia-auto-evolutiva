@@ -30,8 +30,8 @@ from urllib.parse import urlparse
 
 from flask import Flask, jsonify, request
 
-from . import (agendador, banco, config, email_aviso, evolucao, licenca, melhorias, provedores,
-               rastreador, revisao)
+from . import (agendador, banco, config, email_aviso, evolucao, licenca, melhorias, pasta,
+               provedores, rastreador, revisao)
 
 INICIO = time.time()
 app = Flask(__name__)
@@ -105,6 +105,9 @@ def chat():
         res = evolucao.responder(msg, dados.get("historico") or [], economia=economia)
     except provedores.ErroIA as e:
         return jsonify(erro=str(e)), 503
+    res["resposta"], salvos = pasta.aplicar_salvamentos(res["resposta"])
+    if salvos:
+        res["salvos"] = salvos
     return jsonify(res)
 
 
@@ -134,6 +137,7 @@ def laranja():
         modo_economia=licenca.em_economia(config.DOMINIO_INSTANCIA) if config.DOMINIO_INSTANCIA else False,
         agendador=agendador.estado(),
         revisao=revisao.estado(),
+        pasta={"ligada": pasta.ligada(), "caminho": pasta.caminho_pasta() if pasta.ligada() else None},
         melhorias={**melhorias.estado(), "esperando_escolha": len(melhorias.pendentes())},
     )
 
